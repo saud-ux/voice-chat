@@ -52,9 +52,17 @@ export const STICKER_COLORS = ['#c7d2fe', '#fecdd3', '#fef08a', '#bbf7d0', '#fed
 // Older cards kept a 0-100 bar value there; those just take the colours in turn.
 const stickerColor = (v, i) => STICKER_COLORS[Number.isInteger(v) && v >= 0 && v < STICKER_COLORS.length ? v : i % STICKER_COLORS.length];
 
+// Fonts for the name. Latin-only fonts fall back to Lalezar for Arabic letters.
+export const NAME_FONTS = [
+  ['lalezar', 'عادي', 'Lalezar'], ['pixel', 'بكسل (إنجليزي)', 'Pixelify Sans'], ['silk', 'بكسل صغير (إنجليزي)', 'Silkscreen'],
+  ['arcade', 'أتاري (إنجليزي)', 'Press Start 2P'], ['gothic', 'قوطي (إنجليزي)', 'Grenze Gotisch'], ['fraktur', 'قوطي قديم (إنجليزي)', 'UnifrakturCook'],
+  ['pirate', 'قراصنة (إنجليزي)', 'Pirata One'], ['rakkas', 'رقّاص (عربي)', 'Rakkas'], ['marhey', 'مرح (عربي)', 'Marhey'], ['ruqaa', 'رقعة (عربي)', 'Aref Ruqaa'],
+];
 // Name colour, colour of the writing below, and how thick the ring around the photo is (0 to 12, 7 is the usual).
 const hex = (v) => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : '');
-const look = (c) => `${hex(c.nameColor) ? `;--nc:${c.nameColor}` : ''}${hex(c.textColor) ? `;--tc:${c.textColor}` : ''}${c.frameW != null && c.frameW !== 7 ? `;--fw:${Math.max(0, Math.min(12, Number(c.frameW) || 0))}` : ''}`;
+const look = (c) => `${hex(c.nameColor2) ? `;--nc2:${c.nameColor2}` : ''}${hex(c.nameColor) ? `;--nc:${c.nameColor}` : ''}${hex(c.textColor) ? `;--tc:${c.textColor}` : ''}${c.frameW != null && c.frameW !== 7 ? `;--fw:${Math.max(0, Math.min(12, Number(c.frameW) || 0))}` : ''}`;
+
+const fontOf = (c) => (c.nameFont && c.nameFont !== 'lalezar' && NAME_FONTS.some(([id]) => id === c.nameFont) ? ` nf-${c.nameFont}` : '');
 
 export function cardHtml(c, size = 'lg') {
   const color = c.color || '#2563eb';
@@ -64,7 +72,7 @@ export function cardHtml(c, size = 'lg') {
   const stats = (c.stats || []).map(([n, v], i) => `<span class="pc-st" style="--sb:${stickerColor(v, i)}">${esc(n)}</span>`).join('');
   const [bgId, , bg, dark] = bgOf(c.bodyBg);
   const img = c.bodyImg ? `;--bi:url('${imgUrl(c.bodyImg)}');--bo:${(Number(c.bodyFade ?? 40) || 40) / 100}` : '';
-  return `<div class="pc pc-${size} cf-${esc(c.cardFrame || 'classic')} af-${esc(c.photoFrame || 'classic')} bg-${bgId}${dark ? ' dk' : ''}" style="--c:${esc(color)};--pbg:${bg}${img}${look(c)}">
+  return `<div class="pc pc-${size} cf-${esc(c.cardFrame || 'classic')} af-${esc(c.photoFrame || 'classic')} bg-${bgId}${dark ? ' dk' : ''}${fontOf(c)}${hex(c.nameColor2) ? ' ng' : ''}" style="--c:${esc(color)};--pbg:${bg}${img}${look(c)}">
     <div class="pc-top${c.banner ? ' bn' : ''}"${banner}>
       <div class="pct">${tagOf(c) ? `<small class="pc-tag">${esc(tagOf(c))}</small>` : ''}</div>
       <div class="pc-id">${faceHtml(c, 'pc-av')}
@@ -196,7 +204,7 @@ export async function cropPicture(file, kind) {
 // ---------------------------------------------------------------------------
 // Saud's card editor
 // ---------------------------------------------------------------------------
-const blank = () => ({ name: '', tag: null, photoFrame: 'classic', cardFrame: 'classic', nick: '', role: '', quote: '', emoji: '', color: '#2563eb', games: [], stats: [], photo: null, banner: null, bodyBg: 'white', bodyImg: null, bodyFade: 40, nameColor: '', textColor: '', frameW: 7 });
+const blank = () => ({ name: '', tag: null, photoFrame: 'classic', cardFrame: 'classic', nick: '', role: '', quote: '', emoji: '', color: '#2563eb', games: [], stats: [], photo: null, banner: null, bodyBg: 'white', bodyImg: null, bodyFade: 40, nameColor: '', nameColor2: '', nameFont: 'lalezar', textColor: '', frameW: 7 });
 const COLORS = ['#7a3ff0', '#2563eb', '#0f9b8e', '#8e3b8a', '#16a34a', '#b3261e', '#c2410c', '#db2777'];
 
 export class CardEditor {
@@ -243,7 +251,7 @@ export class CardEditor {
       name: acc.name, tag: acc.tag, owner: acc.owner, photoFrame: acc.photoFrame, cardFrame: acc.cardFrame, nick: acc.nick, role: acc.role, quote: acc.quote, emoji: acc.emoji, color: acc.color || '#2563eb',
       games: [...acc.games], stats: acc.stats.map((x) => [...x]), photo: acc.photo, banner: acc.banner,
       bodyBg: acc.bodyBg || 'white', bodyImg: acc.bodyImg || null, bodyFade: acc.bodyFade ?? 40,
-      nameColor: acc.nameColor || '', textColor: acc.textColor || '', frameW: acc.frameW ?? 7,
+      nameColor: acc.nameColor || '', nameColor2: acc.nameColor2 || '', nameFont: acc.nameFont || 'lalezar', textColor: acc.textColor || '', frameW: acc.frameW ?? 7,
     } : { ...blank(), color: COLORS[this.accounts.length % COLORS.length] };
     this.dirty = false;
     this.fill();
@@ -267,6 +275,10 @@ export class CardEditor {
     $('fNameColor').value = d.nameColor || '#ffffff';
     $('fTextColor').value = d.textColor || '#141414';
     $('fNameColorReset').hidden = !d.nameColor;
+    $('fNameColor2').value = d.nameColor2 || '#ff4f8b';
+    $('fNameColor2Reset').hidden = !d.nameColor2;
+    if (!$('fNameFont').options.length) $('fNameFont').innerHTML = NAME_FONTS.map(([id, label, fam]) => `<option value="${id}" style="font-family:'${fam}'">${label}</option>`).join('');
+    $('fNameFont').value = d.nameFont || 'lalezar';
     $('fTextColorReset').hidden = !d.textColor;
     $('fFrameW').value = d.frameW ?? 7;
     $('fFrameWVal').textContent = num(d.frameW ?? 7);
@@ -404,6 +416,7 @@ export class CardEditor {
     field('fQuote', 'quote');
     field('fEmoji', 'emoji');
     field('fColor', 'color');
+    field('fNameFont', 'nameFont');
     $('fGames').addEventListener('keydown', (e) => {
       if (e.target.id !== 'fGameNew' || e.key !== 'Enter') return;
       e.preventDefault();
@@ -471,7 +484,7 @@ export class CardEditor {
       $('admSaved').classList.add('dirty');
     });
     // Colours of the writing: the reset button goes back to how the card looks by itself.
-    for (const [id, key] of [['fNameColor', 'nameColor'], ['fTextColor', 'textColor']]) {
+    for (const [id, key] of [['fNameColor', 'nameColor'], ['fNameColor2', 'nameColor2'], ['fTextColor', 'textColor']]) {
       $(id).addEventListener('input', (e) => { this.draft[key] = e.target.value; $(`${id}Reset`).hidden = false; this.preview(); });
       $(`${id}Reset`).onclick = () => { this.draft[key] = ''; this.fill(); this.change(); };
     }

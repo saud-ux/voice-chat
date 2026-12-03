@@ -82,6 +82,24 @@
 .pc-sm .pc-st { font-size: 14px; padding: 2px 8px; border-width: 2px; border-radius: 10px; box-shadow: 2px 2px 0 var(--ink); }
 .pc-sm .pc-stats { gap: 7px; margin-top: 8px; }
 
+/* Name fonts (Latin-only ones fall back to Lalezar for Arabic). */
+.pc.nf-pixel .pc-who b { font-family: 'Pixelify Sans', 'Lalezar', sans-serif; font-weight: 600; }
+.pc.nf-silk .pc-who b { font-family: 'Silkscreen', 'Lalezar', sans-serif; font-size: 34px; }
+.pc.nf-arcade .pc-who b { font-family: 'Press Start 2P', 'Lalezar', sans-serif; font-size: 22px; line-height: 1.5; }
+.pc.nf-gothic .pc-who b { font-family: 'Grenze Gotisch', 'Lalezar', sans-serif; font-weight: 700; }
+.pc.nf-fraktur .pc-who b { font-family: 'UnifrakturCook', 'Lalezar', sans-serif; font-weight: 700; }
+.pc.nf-pirate .pc-who b { font-family: 'Pirata One', 'Lalezar', sans-serif; }
+.pc.nf-rakkas .pc-who b { font-family: 'Rakkas', 'Lalezar', sans-serif; }
+.pc.nf-marhey .pc-who b { font-family: 'Marhey', 'Lalezar', sans-serif; font-weight: 600; }
+.pc.nf-ruqaa .pc-who b { font-family: 'Aref Ruqaa', 'Lalezar', sans-serif; font-weight: 700; }
+.pc-sm.nf-silk .pc-who b { font-size: 22px; }
+.pc-sm.nf-arcade .pc-who b { font-size: 14px; }
+/* Two colours: the name fades from one to the other. */
+.pc.ng .pc-who b {
+  background: linear-gradient(90deg, var(--nc, #fff), var(--nc2)); -webkit-background-clip: text; background-clip: text;
+  color: transparent; text-shadow: none; filter: drop-shadow(2px 2px 0 var(--ink));
+}
+
 /* Frames the card can pick: photo ring (af-*) and card outline (cf-*). */
 .pc.af-gold { --ring: #ffd54a; --edge: #8a6200; }
 .pc.af-color { --ring: var(--c); --edge: var(--ink); }
