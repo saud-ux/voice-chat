@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "majlis-saud",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-11-20",
+  "assets": { "directory": "./public", "binding": "ASSETS" },
+  "durable_objects": {
+    "bindings": [{ "name": "MAJLIS", "class_name": "Majlis" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Majlis"] }],
+  "observability": { "enabled": true }
+  // Secrets (set with `wrangler secret put`):
+  //   SFU_APP_ID, SFU_APP_SECRET            — Cloudflare Realtime SFU app
+  //   TURN_KEY_ID, TURN_KEY_API_TOKEN        — Cloudflare TURN key (optional, helps strict networks)
+}
