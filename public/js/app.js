@@ -1149,7 +1149,7 @@ function renderBar() {
   mic.setAttribute('aria-pressed', String(micOn));
   mic.disabled = !hasMic && !S.joining;
   mic.querySelector('use').setAttribute('href', micOn ? '#i-mic' : '#i-mic-off');
-  mic.querySelector('span').textContent = !hasMic && !S.joining ? 'بدون مايك' : S.fmute ? 'مكتوم من المشرف' : micOn ? 'المايك' : 'المايك مقفول';
+  mic.querySelector('span').textContent = !hasMic && !S.joining ? 'بدون مايك' : S.fmute ? 'مكتوم من المشرف' : micOn ? 'المايك' : 'المايك مسكّر';
 
   const deaf = $('deafBtn');
   deaf.className = `btn${S.deaf ? ' off' : ''}`;
@@ -1248,7 +1248,7 @@ function renderChat({ keepScroll = false } = {}) {
   const peer = dmPeer(S.conv);
   $('chatTitle').textContent = peer
     ? `خاص مع ${personName(peer)}`
-    : S.room ? `دردشة ${roomById(S.room)?.name ?? 'الغرفة'}` : 'دردشة الغرفة';
+    : S.room ? roomById(S.room)?.name ?? 'دردشة الغرفة' : 'دردشة الغرفة';
   const ok = canWrite();
   input.disabled = !ok;
   $('imgInput').disabled = !ok;
