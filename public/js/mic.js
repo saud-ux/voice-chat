@@ -8,13 +8,13 @@ const workletReady = new WeakMap();
 export const aiNoiseSupported = () =>
   typeof AudioWorkletNode !== 'undefined' && typeof WebAssembly !== 'undefined';
 
-async function capture({ deviceId, noise, headset }) {
+async function capture({ deviceId, noise }) {
   const base = {
     channelCount: 1,
     sampleRate: 48000,
     sampleSize: 16,
-    // With headphones there is no echo to cancel, and turning it off keeps the voice fuller.
-    echoCancellation: !headset,
+    // Always on: without it, people on speakers send everyone's voices back as echo.
+    echoCancellation: true,
     // AI mode does its own noise removal; doing both makes voices sound thin.
     noiseSuppression: noise === 'browser',
     autoGainControl: true,

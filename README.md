@@ -20,7 +20,7 @@ https://majlis-saud.hollowzulfi.workers.dev
 - Screen-share audio is stereo, up to 256 kbps.
 - AI noise removal, always on for computers (RNNoise via `@sapphi-red/web-noise-suppressor`, MIT) with an 80 Hz low-cut,
   served from `/vendor/`. Measured: fan noise −51 dB, keyboard clicks −15 dB.
-- "Headset" mode turns off echo cancellation for a fuller voice.
+- Echo cancellation is always on, so people on speakers do not echo.
 - Playback runs at 48 kHz through a limiter so boosted voices don't clip.
 
 ## Chat, status, screen share
