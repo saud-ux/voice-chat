@@ -18,7 +18,7 @@ https://majlis-saud.hollowzulfi.workers.dev
 
 - Mic is sent as full-band 48 kHz Opus at 128 kbps for everyone (Chrome's default is 32), with in-band FEC and no DTX.
 - Screen-share audio is stereo, up to 256 kbps.
-- Optional AI noise removal (RNNoise via `@sapphi-red/web-noise-suppressor`, MIT) with an 80 Hz low-cut,
+- AI noise removal, always on for computers (RNNoise via `@sapphi-red/web-noise-suppressor`, MIT) with an 80 Hz low-cut,
   served from `/vendor/`. Measured: fan noise −51 dB, keyboard clicks −15 dB.
 - "Headset" mode turns off echo cancellation for a fuller voice.
 - Playback runs at 48 kHz through a limiter so boosted voices don't clip.

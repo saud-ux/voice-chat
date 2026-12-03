@@ -37,9 +37,9 @@ function loadSettings() {
   const saved = store.get('settings', {});
   const s = { mode: 'open', pttKey: 'KeyV', pttLabel: 'V', micId: '', headset: false, screen: 'smooth', notify: false, ...saved };
   delete s.quality; // older versions let people pick a lower voice quality
-  // Older versions stored noise as true/false.
-  if (typeof s.noise !== 'string') s.noise = s.noise === false ? 'off' : null;
-  if (!s.noise) s.noise = !IS_PHONE && aiNoiseSupported() ? 'ai' : 'browser';
+  // Noise removal is not a choice: AI on computers, the browser's own filter on phones
+  // (the AI model is too heavy for some phones) and where AI isn't supported.
+  s.noise = !IS_PHONE && aiNoiseSupported() ? 'ai' : 'browser';
   if (!SCREEN[s.screen]) s.screen = 'smooth';
   return s;
 }
@@ -1153,10 +1153,6 @@ function openSettings() {
   document.querySelectorAll('input[name=mode]').forEach((r) => { r.checked = r.value === S.settings.mode; });
   pendingKey = { code: S.settings.pttKey, label: S.settings.pttLabel };
   $('setKey').textContent = `الزر الحالي: ${pendingKey.label} (اضغط عشان تغيّره)`;
-  document.querySelectorAll('input[name=noise]').forEach((r) => {
-    r.checked = r.value === S.settings.noise;
-    if (r.value === 'ai') r.disabled = !aiNoiseSupported();
-  });
   document.querySelectorAll('input[name=screen]').forEach((r) => { r.checked = r.value === S.settings.screen; });
   $('setHeadset').checked = S.settings.headset;
   $('setNotify').checked = S.settings.notify;
@@ -1189,16 +1185,14 @@ $('settingsClose').addEventListener('click', () => $('settings').close());
 $('settingsForm').addEventListener('submit', async (e) => {
   const name = $('setName').value.trim().slice(0, 24);
   if (!name) { e.preventDefault(); return; }
-  const noise = document.querySelector('input[name=noise]:checked')?.value || S.settings.noise;
   const headset = $('setHeadset').checked;
-  const micChanged = $('setMic').value !== S.settings.micId || noise !== S.settings.noise || headset !== S.settings.headset;
+  const micChanged = $('setMic').value !== S.settings.micId || headset !== S.settings.headset;
   if (name !== S.me.name) {
     S.me.name = name;
     store.set('name', name);
     send({ t: 'rename', name });
   }
   S.settings.micId = $('setMic').value;
-  S.settings.noise = noise;
   S.settings.headset = headset;
   S.settings.screen = document.querySelector('input[name=screen]:checked')?.value || S.settings.screen;
   S.settings.pttKey = pendingKey.code;
