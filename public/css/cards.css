@@ -25,11 +25,12 @@
 /* Photo half over the banner's edge, name beside it. */
 .pc-id { display: flex; align-items: flex-end; gap: 14px; padding: 0 20px 6px; position: relative; }
 .pc-who { min-width: 0; padding-bottom: 6px; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
-.pc-who b { font: 400 40px/1.05 'Lalezar', sans-serif; overflow-wrap: anywhere; color: #fff; text-shadow: 2px 2px 0 var(--ink), 0 0 12px #0008; }
+.pc-who b { font: 400 40px/1.05 'Lalezar', sans-serif; overflow-wrap: anywhere; color: var(--nc, #fff); text-shadow: 2px 2px 0 var(--ink), 0 0 12px #0008; }
 .pc-av {
   width: 118px; height: 118px; border-radius: 50%; flex: none; display: grid; place-items: center;
   color: #fff; font: 400 54px 'Lalezar', sans-serif; background-size: cover; background-position: center;
-  box-shadow: 0 0 0 7px var(--ring), 0 0 0 10px var(--edge), 3px 4px 0 10px var(--edge);
+  --w: calc(var(--fw, 7) * 1px);
+  box-shadow: 0 0 0 var(--w) var(--ring), 0 0 0 calc(var(--w) + 3px) var(--edge), 3px 4px 0 calc(var(--w) + 3px) var(--edge);
   margin: 10px;
 }
 .pc-av.has-photo { color: transparent; }
@@ -42,7 +43,8 @@
 .pcb.has-img { position: relative; isolation: isolate; min-height: 70px; }
 .pcb.has-img::before { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--bi) center / cover; opacity: var(--bo, .4); }
 /* Dark backgrounds: light writing; on the card's own color, gold bars. */
-.pc.dk .pcb { color: #fff; }
+.pc .pcb { color: var(--tc, inherit); }
+.pc.dk .pcb { color: var(--tc, #fff); }
 .pc.dk .pc-role { text-shadow: 1px 1px 0 #0009; }
 .pc.dk .pc-games span { color: var(--ink); }
 .pcb p { margin: 0; }
@@ -71,7 +73,7 @@
 .pc-sm .pc-tag { top: 8px; left: 8px; font-size: 10.5px; padding: 1px 9px; }
 .pc-sm .pc-id { padding: 0 12px 4px; gap: 10px; }
 .pc-sm .pc-who b { font-size: 26px; }
-.pc-sm .pc-av { width: 64px; height: 64px; font-size: 28px; margin: 6px; box-shadow: 0 0 0 4px var(--ring), 0 0 0 6px var(--edge), 2px 3px 0 6px var(--edge); }
+.pc-sm .pc-av { width: 64px; height: 64px; font-size: 28px; margin: 6px; --w: calc(var(--fw, 7) * .57px); box-shadow: 0 0 0 var(--w) var(--ring), 0 0 0 calc(var(--w) + 2px) var(--edge), 2px 3px 0 calc(var(--w) + 2px) var(--edge); }
 .pc-sm .nick { font-size: 13px; }
 .pc-sm .pcb { padding: 6px 12px 12px; }
 .pc-sm .pc-quote { font-size: 15px; margin: 6px 0 8px; padding: 5px 10px; border-radius: 12px; }
@@ -221,6 +223,10 @@
 .adm-stats { display: grid; gap: 6px; margin-top: 4px; }
 .adm-srow { display: grid; grid-template-columns: minmax(0, 1fr) auto 24px; gap: 10px; align-items: center; }
 .adm-sc { display: flex; gap: 6px; }
+.adm-clr { display: flex; align-items: center; gap: 8px; }
+.adm-clr [hidden] { display: none; }
+.adm-fw { display: flex; align-items: center; gap: 10px; }
+.adm-fw input { flex: 1; }
 .adm-srow .adm-sc button { width: 26px; height: 26px; border-radius: 8px; border: 2px solid var(--ink); background: var(--sb); opacity: 1; padding: 0; }
 .adm-srow .adm-sc button.on { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--ink); }
 .adm-srow > button, .adm-more { border: 0; background: none; cursor: pointer; font: 700 12px 'Readex Pro'; color: inherit; opacity: .6; }

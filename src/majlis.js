@@ -75,6 +75,9 @@ function cleanCard(m) {
     quote: cleanText(m.quote, 80),
     emoji: cleanText(m.emoji, 4),
     color: cleanColor(m.color),
+    nameColor: cleanColor(m.nameColor),
+    textColor: cleanColor(m.textColor),
+    frameW: m.frameW == null ? 7 : Math.max(0, Math.min(12, Math.round(Number(m.frameW)) || 0)),
     games: (Array.isArray(m.games) ? m.games : []).map((g) => cleanText(g, 24)).filter(Boolean).slice(0, 6),
     stats: (Array.isArray(m.stats) ? m.stats : [])
       .map((x) => [cleanText(x?.[0], 16), Math.max(0, Math.min(100, Math.round(Number(x?.[1]) || 0)))])
@@ -84,7 +87,7 @@ function cleanCard(m) {
 // What everyone may see of an account (never the token).
 const publicCard = (acc) => ({
   id: acc.id, name: acc.name, tag: typeof acc.tag === 'string' ? acc.tag : null, photoFrame: acc.photoFrame || 'classic', cardFrame: acc.cardFrame || 'classic', nick: acc.nick || '', role: acc.role || '', quote: acc.quote || '', emoji: acc.emoji || '',
-  color: acc.color || '', games: acc.games || [], stats: acc.stats || [], photo: acc.photo || null, banner: acc.banner || null,
+  color: acc.color || '', nameColor: acc.nameColor || '', textColor: acc.textColor || '', frameW: acc.frameW ?? 7, games: acc.games || [], stats: acc.stats || [], photo: acc.photo || null, banner: acc.banner || null,
   bodyBg: acc.bodyBg || 'white', bodyImg: acc.bodyImg || null, bodyFade: acc.bodyFade ?? 40,
   owner: Boolean(acc.owner), joined: Boolean(acc.seen),
 });

@@ -52,6 +52,10 @@ export const STICKER_COLORS = ['#c7d2fe', '#fecdd3', '#fef08a', '#bbf7d0', '#fed
 // Older cards kept a 0-100 bar value there; those just take the colours in turn.
 const stickerColor = (v, i) => STICKER_COLORS[Number.isInteger(v) && v >= 0 && v < STICKER_COLORS.length ? v : i % STICKER_COLORS.length];
 
+// Name colour, colour of the writing below, and how thick the ring around the photo is (0 to 12, 7 is the usual).
+const hex = (v) => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : '');
+const look = (c) => `${hex(c.nameColor) ? `;--nc:${c.nameColor}` : ''}${hex(c.textColor) ? `;--tc:${c.textColor}` : ''}${c.frameW != null && c.frameW !== 7 ? `;--fw:${Math.max(0, Math.min(12, Number(c.frameW) || 0))}` : ''}`;
+
 export function cardHtml(c, size = 'lg') {
   const color = c.color || '#2563eb';
   // The banner gets the whole top of the card: nothing is written over it but the small tag.
@@ -60,7 +64,7 @@ export function cardHtml(c, size = 'lg') {
   const stats = (c.stats || []).map(([n, v], i) => `<span class="pc-st" style="--sb:${stickerColor(v, i)}">${esc(n)}</span>`).join('');
   const [bgId, , bg, dark] = bgOf(c.bodyBg);
   const img = c.bodyImg ? `;--bi:url('${imgUrl(c.bodyImg)}');--bo:${(Number(c.bodyFade ?? 40) || 40) / 100}` : '';
-  return `<div class="pc pc-${size} cf-${esc(c.cardFrame || 'classic')} af-${esc(c.photoFrame || 'classic')} bg-${bgId}${dark ? ' dk' : ''}" style="--c:${esc(color)};--pbg:${bg}${img}">
+  return `<div class="pc pc-${size} cf-${esc(c.cardFrame || 'classic')} af-${esc(c.photoFrame || 'classic')} bg-${bgId}${dark ? ' dk' : ''}" style="--c:${esc(color)};--pbg:${bg}${img}${look(c)}">
     <div class="pc-top${c.banner ? ' bn' : ''}"${banner}>
       <div class="pct">${tagOf(c) ? `<small class="pc-tag">${esc(tagOf(c))}</small>` : ''}</div>
       <div class="pc-id">${faceHtml(c, 'pc-av')}
@@ -192,7 +196,7 @@ export async function cropPicture(file, kind) {
 // ---------------------------------------------------------------------------
 // Saud's card editor
 // ---------------------------------------------------------------------------
-const blank = () => ({ name: '', tag: null, photoFrame: 'classic', cardFrame: 'classic', nick: '', role: '', quote: '', emoji: '', color: '#2563eb', games: [], stats: [], photo: null, banner: null, bodyBg: 'white', bodyImg: null, bodyFade: 40 });
+const blank = () => ({ name: '', tag: null, photoFrame: 'classic', cardFrame: 'classic', nick: '', role: '', quote: '', emoji: '', color: '#2563eb', games: [], stats: [], photo: null, banner: null, bodyBg: 'white', bodyImg: null, bodyFade: 40, nameColor: '', textColor: '', frameW: 7 });
 const COLORS = ['#7a3ff0', '#2563eb', '#0f9b8e', '#8e3b8a', '#16a34a', '#b3261e', '#c2410c', '#db2777'];
 
 export class CardEditor {
@@ -239,6 +243,7 @@ export class CardEditor {
       name: acc.name, tag: acc.tag, owner: acc.owner, photoFrame: acc.photoFrame, cardFrame: acc.cardFrame, nick: acc.nick, role: acc.role, quote: acc.quote, emoji: acc.emoji, color: acc.color || '#2563eb',
       games: [...acc.games], stats: acc.stats.map((x) => [...x]), photo: acc.photo, banner: acc.banner,
       bodyBg: acc.bodyBg || 'white', bodyImg: acc.bodyImg || null, bodyFade: acc.bodyFade ?? 40,
+      nameColor: acc.nameColor || '', textColor: acc.textColor || '', frameW: acc.frameW ?? 7,
     } : { ...blank(), color: COLORS[this.accounts.length % COLORS.length] };
     this.dirty = false;
     this.fill();
@@ -259,6 +264,12 @@ export class CardEditor {
     $('fQuote').value = d.quote;
     $('fEmoji').value = d.emoji;
     $('fColor').value = d.color || '#2563eb';
+    $('fNameColor').value = d.nameColor || '#ffffff';
+    $('fTextColor').value = d.textColor || '#141414';
+    $('fNameColorReset').hidden = !d.nameColor;
+    $('fTextColorReset').hidden = !d.textColor;
+    $('fFrameW').value = d.frameW ?? 7;
+    $('fFrameWVal').textContent = num(d.frameW ?? 7);
   }
 
   change() {
@@ -445,6 +456,12 @@ export class CardEditor {
       this.change();
     });
     // Sliding only redraws the preview, so the slider keeps working under the finger.
+    this.preview = () => {
+      this.dirty = true;
+      $('admPreview').innerHTML = cardHtml({ ...this.draft, name: this.draft.name || 'الاسم' }, 'lg');
+      $('admSaved').textContent = 'ما انحفظ';
+      $('admSaved').classList.add('dirty');
+    };
     $('fBodyFade').addEventListener('input', (e) => {
       this.draft.bodyFade = Number(e.target.value);
       this.dirty = true;
@@ -452,6 +469,16 @@ export class CardEditor {
       $('admPreview').innerHTML = cardHtml({ ...this.draft, name: this.draft.name || 'الاسم' }, 'lg');
       $('admSaved').textContent = 'ما انحفظ';
       $('admSaved').classList.add('dirty');
+    });
+    // Colours of the writing: the reset button goes back to how the card looks by itself.
+    for (const [id, key] of [['fNameColor', 'nameColor'], ['fTextColor', 'textColor']]) {
+      $(id).addEventListener('input', (e) => { this.draft[key] = e.target.value; $(`${id}Reset`).hidden = false; this.preview(); });
+      $(`${id}Reset`).onclick = () => { this.draft[key] = ''; this.fill(); this.change(); };
+    }
+    $('fFrameW').addEventListener('input', (e) => {
+      this.draft.frameW = Number(e.target.value);
+      $('fFrameWVal').textContent = num(e.target.value);
+      this.preview();
     });
     $('admSave').onclick = () => this.save();
     $('admDelete').onclick = () => {
