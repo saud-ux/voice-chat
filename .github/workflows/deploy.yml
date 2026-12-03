@@ -1,5 +1,5 @@
 # Puts the site online every time main changes (or by hand from the Actions tab).
-# Needs three repository secrets: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, OWNER_LINK.
+# Needs repository secrets CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, and OWNER_LINK or OWNER_HASH (keeps the owner link).
 name: Deploy
 
 on:
@@ -26,3 +26,4 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           OWNER_LINK: ${{ secrets.OWNER_LINK }}
+          OWNER_HASH: ${{ secrets.OWNER_HASH }}

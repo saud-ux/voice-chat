@@ -65,7 +65,7 @@ console.log(`static: bundled ${Object.keys(files).length - 1} files`);
 const LINK_FILE = join(ROOT, 'owner-link.txt');
 // On GitHub (automatic deploys) the link comes from the OWNER_LINK secret: the whole link or just its end.
 const fromEnv = String(process.env.OWNER_LINK || '').trim().split('/').pop();
-if (process.env.CI && !fromEnv) throw new Error('OWNER_LINK secret is missing: without it the owner link would change.');
+if (process.env.CI && !fromEnv && !process.env.OWNER_HASH) throw new Error('OWNER_LINK (or OWNER_HASH) secret is missing: without it the owner link would change.');
 let ownerToken = fromEnv || (existsSync(LINK_FILE) ? readFileSync(LINK_FILE, 'utf8').trim() : '');
 if (fromEnv && !/^[a-z0-9]{5}(-[a-z0-9]{5}){3}$/.test(fromEnv)) throw new Error('OWNER_LINK does not look like your owner link.');
 if (!/^[a-z0-9]{5}(-[a-z0-9]{5}){3}$/.test(ownerToken)) {
