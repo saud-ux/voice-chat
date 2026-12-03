@@ -1,28 +1,29 @@
 :root {
-  --bg: #111214;
-  --panel: #1a1b1e;
-  --border: #2e3035;
-  --text: #e8e9eb;
-  --muted: #9a9da5;
-  --muted2: #c4c7cd;
-  --accent: #10b981;
-  --accent-hover: #34d399;
-  --on-accent: #05261b;
-  --accent-soft: rgba(16, 185, 129, 0.14);
-  --accent-text: #34d399;
+  /* رمادي دسكورد: soft grey instead of near-black, with the logo's blurple */
+  --bg: #313338;
+  --panel: #2b2d31;
+  --border: #41434a;
+  --text: #f2f3f5;
+  --muted: #949ba4;
+  --muted2: #dbdee1;
+  --accent: #5865f2;
+  --accent-hover: #6d78f5;
+  --on-accent: #fff;
+  --accent-soft: rgba(88, 101, 242, 0.18);
+  --accent-text: #9ba5ff;
   --danger: #dc2626;
   --danger-text: #f87171;
-  --tile: #202226;
-  --btn: #26282d;
-  --btn-hover: #2f3238;
-  --active: #25272c;
+  --tile: #383a40;
+  --btn: #41434a;
+  --btn-hover: #4a4c54;
+  --active: #41434a;
   --r: 12px;
   --gap: 10px;
   --font: 'IBM Plex Sans Arabic';
   --grad: var(--accent);
   --page: var(--bg);
-  --hero: linear-gradient(135deg, rgba(16, 185, 129, .16), rgba(16, 185, 129, .02) 60%), var(--tile);
-  --icon-bg: rgba(16, 185, 129, .12);
+  --hero: linear-gradient(135deg, rgba(88, 101, 242, .22), transparent 60%), var(--tile);
+  --icon-bg: rgba(88, 101, 242, .2);
   --icon-fg: var(--accent-text);
   --shadow: none;
   color-scheme: dark;
@@ -450,7 +451,7 @@ a:hover { color: var(--text); }
 .conv span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .conv:hover { background: var(--btn-hover); color: var(--text); }
 .conv:focus-visible { outline: 2px solid var(--accent); }
-.conv.on { background: var(--accent-soft); border-color: rgba(16, 185, 129, .45); color: var(--accent-text); }
+.conv.on { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--accent-text); }
 .conv svg { width: 15px; height: 15px; }
 .conv-new { border-style: dashed; background: transparent; }
 .avatar-20 { width: 20px; height: 20px; font-size: 11px; }
