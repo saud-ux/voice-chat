@@ -923,9 +923,22 @@ const crown = (m) => (m.admin ? `<span class="crown" title="المشرف">${icon
 const miniHtml = (m) => `<div class="mini${fresh.has(m.id) ? ' pin' : ''}${S.speaking.has(m.id) ? ' speaking' : ''}${m.id === S.me.id ? ' self' : ''}" data-speak="${esc(m.id)}" data-person="${esc(m.id)}" title="${esc(m.name)}">${avatar(m, 24)}
   <span class="who"><span class="who-name">${esc(m.name)}${crown(m)}</span></span>${memberStatusIcons(m)}</div>`;
 
+// Everyone, the way Discord lists members: who's online (and where), then everyone else, including people who haven't opened their link yet.
+function peopleHtml() {
+  const on = [...S.members].sort((a, b) => Number(Boolean(b.admin)) - Number(Boolean(a.admin)) || a.name.localeCompare(b.name, 'ar'));
+  const onIds = new Set(on.map((m) => m.id));
+  const off = [...S.cards.values()].filter((c) => !onIds.has(c.id)).sort((a, b) => Number(b.owner) - Number(a.owner) || a.name.localeCompare(b.name, 'ar'));
+  const row = (id, name, sub, online, extra = '') => `<div class="pp${online ? ' on' : ''}${id === S.me.id ? ' self' : ''}${S.speaking.has(id) ? ' speaking' : ''}" data-speak="${esc(id)}" data-person="${esc(id)}" title="${esc(name)}">
+    <span class="pp-av">${avatar({ id, name }, 32)}<i class="pp-dot"></i></span>
+    <span class="pp-t"><span class="pp-n">${esc(name)}${extra}</span>${sub ? `<small>${sub}</small>` : ''}</span></div>`;
+  const onRows = on.map((m) => row(m.id, m.name, m.room ? `في ${esc(roomName(m.room))}` : esc(S.cards.get(m.id)?.nick || ''), true, crown(m))).join('');
+  const offRows = off.map((c) => row(c.id, c.name, c.joined || c.owner ? esc(c.nick || '') : 'ما دخل للحين', false, c.owner ? crown({ admin: true }) : '')).join('');
+  return `<div class="people"><div class="section-label">متصلين — ${num(on.length)}</div>${onRows}
+    ${off.length ? `<div class="section-label">غير متصلين — ${num(off.length)}</div>${offRows}` : ''}</div>`;
+}
+
 function renderRooms() {
   noteArrivals();
-  const idle = S.members.filter((m) => !m.room);
   $('rooms').innerHTML = S.rooms
     .map((r) => {
       const ms = membersIn(r.id);
@@ -935,9 +948,7 @@ function renderRooms() {
         ${ms.length ? `<div class="room-members">${ms.map(miniHtml).join('')}</div>` : ''}
       </button>`;
     })
-    .join('') + (idle.length
-    ? `<div class="idle"><div class="section-label">متصلين بدون غرفة · ${num(idle.length)}</div>${idle.map(miniHtml).join('')}</div>`
-    : '');
+    .join('') + peopleHtml();
 }
 
 const canManage = (room) => Boolean(room) && (S.admin || (room.temp && room.owner === S.me.id));

@@ -86,7 +86,7 @@ const publicCard = (acc) => ({
   id: acc.id, name: acc.name, tag: typeof acc.tag === 'string' ? acc.tag : null, photoFrame: acc.photoFrame || 'classic', cardFrame: acc.cardFrame || 'classic', nick: acc.nick || '', role: acc.role || '', quote: acc.quote || '', emoji: acc.emoji || '',
   color: acc.color || '', games: acc.games || [], stats: acc.stats || [], photo: acc.photo || null, banner: acc.banner || null,
   bodyBg: acc.bodyBg || 'white', bodyImg: acc.bodyImg || null, bodyFade: acc.bodyFade ?? 40,
-  owner: Boolean(acc.owner),
+  owner: Boolean(acc.owner), joined: Boolean(acc.seen),
 });
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 

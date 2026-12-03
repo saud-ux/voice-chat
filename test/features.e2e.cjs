@@ -135,7 +135,7 @@ window.onYouTubeIframeAPIReady?.();
   // Owner powers
   check(await waitFor(a, () => window.__majlis.S.admin === true), 'owner link gives admin powers');
   check(await a.evaluate(() => !location.hash), 'admin key is hidden from the address bar');
-  check(await waitFor(b, (id) => document.querySelector(`.mini[data-person="${id}"] .crown`), a.id), 'others see a crown next to the owner');
+  check(await waitFor(b, (id) => document.querySelector(`.pp.on[data-person="${id}"] .crown`), a.id), 'others see a crown next to the owner');
   await b.evaluate(() => window.__majlis.send({ t: 'auth', key: 'wrong-key' }));
   await sleep(500);
   check(await b.evaluate(() => window.__majlis.S.admin === false), 'a wrong key gives no powers');
