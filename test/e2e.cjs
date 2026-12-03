@@ -18,7 +18,9 @@ async function waitFor(page, fn, arg, timeout = 15000) {
 }
 
 (async () => {
+  const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
   const browser = await chromium.launch({
+    ...(proxy && !BASE.includes('127.0.0.1') ? { proxy: { server: proxy } } : {}),
     args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required',
       '--auto-select-desktop-capture-source=Entire screen', '--enable-usermedia-screen-capturing'],
   });
@@ -30,7 +32,7 @@ async function waitFor(page, fn, arg, timeout = 15000) {
   }
 
   async function person(name, viewport) {
-    const ctx = await browser.newContext({ viewport, permissions: ['microphone'], baseURL: BASE });
+    const ctx = await browser.newContext({ viewport, permissions: ['microphone'], baseURL: BASE, ignoreHTTPSErrors: true });
     if (FAKE) {
       await ctx.route('**/api/sfu/**', async (route) => {
         const req = route.request();

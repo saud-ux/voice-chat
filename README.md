@@ -5,9 +5,14 @@
 Voice chat site for a group of friends. Runs entirely on Cloudflare's free tier:
 
 - **Cloudflare Workers** serves the page and proxies the voice server API (`src/worker.js`).
+  The files in `public/` are bundled into the worker by `scripts/build-static.mjs`, which wrangler runs on every deploy/dev.
 - **Durable Object** `Majlis` keeps who is online, who is in which room, and each room's chat (`src/majlis.js`).
 - **Cloudflare Realtime SFU** carries voice and screen share (1,000 GB/month free).
 - **Cloudflare TURN** (optional) helps people on strict networks connect.
+
+## Live
+
+https://majlis-saud.hollowzulfi.workers.dev
 
 ## Rooms
 

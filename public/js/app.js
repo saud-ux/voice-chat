@@ -262,6 +262,14 @@ async function joinRoom(roomId) {
       const [tx] = await S.pub.publish([{ track, name: 'mic' }]);
       if (S.room !== roomId) return; // left while connecting
       S.micTx = tx;
+      // Others can only receive the mic once our connection to the voice server is up.
+      try {
+        await S.pub.waitConnected();
+      } catch (err) {
+        err.network = true;
+        throw err;
+      }
+      if (S.room !== roomId) return;
       audio.setLocal(S.micStream);
       refreshDevices();
     }
@@ -274,7 +282,9 @@ async function joinRoom(roomId) {
     console.error('join failed', err);
     const msg = err.status === 503
       ? 'سيرفر الصوت مو مجهّز للحين.'
-      : 'ما قدرنا نوصلك للغرفة. جرّب مرة ثانية.';
+      : err.network
+        ? 'ما قدرنا نوصل لسيرفر الصوت. ممكن الشبكة حاجبة المكالمات، جرّب شبكة ثانية.'
+        : 'ما قدرنا نوصلك للغرفة. جرّب مرة ثانية.';
     toast(msg, { error: true, ms: 5000 });
     await leaveRoom({ silent: true });
   } finally {

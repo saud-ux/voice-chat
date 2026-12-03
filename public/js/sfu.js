@@ -154,6 +154,25 @@ export class SfuConnection {
     });
   }
 
+  /** Resolves once the connection to the SFU is up; rejects after `timeout` ms or on failure. */
+  waitConnected(timeout = 15000) {
+    const pc = this.pc;
+    if (pc.connectionState === 'connected') return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const done = (err) => {
+        clearTimeout(timer);
+        pc.removeEventListener('connectionstatechange', check);
+        err ? reject(err) : resolve();
+      };
+      const check = () => {
+        if (pc.connectionState === 'connected') done();
+        else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') done(new Error(`connection ${pc.connectionState}`));
+      };
+      const timer = setTimeout(() => done(new Error('connection timeout')), timeout);
+      pc.addEventListener('connectionstatechange', check);
+    });
+  }
+
   /** Round-trip time in ms of the active network path, or null. */
   async rtt() {
     try {

@@ -1,4 +1,5 @@
 import { Majlis } from './majlis.js';
+import { serveStatic } from './static.js';
 
 export { Majlis };
 
@@ -40,7 +41,7 @@ export default {
 
     if (path.startsWith('/api/')) return json({ error: 'not_found' }, 404);
 
-    return env.ASSETS.fetch(request);
+    return serveStatic(request);
   },
 };
 

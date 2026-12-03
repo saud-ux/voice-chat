@@ -3,11 +3,14 @@
   "name": "majlis-saud",
   "main": "src/worker.js",
   "compatibility_date": "2026-11-20",
-  "assets": { "directory": "./public", "binding": "ASSETS" },
+  // The page files in public/ are bundled into the worker by this build step.
+  "build": { "command": "node scripts/build-static.mjs" },
   "durable_objects": {
     "bindings": [{ "name": "MAJLIS", "class_name": "Majlis" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Majlis"] }],
+  "workers_dev": true,
+  "preview_urls": false,
   "observability": { "enabled": true }
   // Secrets (set with `wrangler secret put`):
   //   SFU_APP_ID, SFU_APP_SECRET            — Cloudflare Realtime SFU app
