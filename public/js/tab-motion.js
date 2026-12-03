@@ -1,6 +1,6 @@
 // Phone page transitions between the three tabs (rooms, call, chat), plus extras:
 // swipe between tabs, a pill that slides under the tabs, a bouncing tab icon, and the page's parts arriving in turn.
-// The choice is kept in localStorage 'majlis:tabfx' as { mode: 0-7, extras: [8, 9, 10, 11] }; mode 0 means no page motion.
+// The site uses the slide (mode 1). localStorage 'majlis:tabfx' { mode: 0-7, extras: [8, 9, 10, 11] } overrides it, for trying the others.
 const ORDER = ['rooms', 'call', 'chat'];
 const PANEL = { rooms: '.side', call: '.main', chat: '.chat' };
 const EASE = 'cubic-bezier(.3, 1, .4, 1)';
@@ -9,7 +9,7 @@ const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function tabFx() {
   try { const v = JSON.parse(localStorage.getItem('majlis:tabfx') || 'null'); if (v) return { mode: +v.mode || 0, extras: new Set(v.extras || []) }; } catch {}
-  return { mode: 0, extras: new Set() };
+  return { mode: 1, extras: new Set() }; // chosen: slide
 }
 
 let running = [];
