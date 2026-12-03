@@ -124,6 +124,8 @@
 .reveal-card .pc { transform: rotate(-2.5deg); }
 .reveal .stk-btn { animation: pop-in .5s .5s both; }
 @keyframes pop-in { from { opacity: 0; transform: scale(.6) rotate(-8deg); } }
+/* The confetti falls inside its own box, so it never makes the page longer (which made it grow and shrink). */
+.confetti { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .confetti i {
   position: absolute; width: 14px; height: 24px; border: 2px solid var(--ink); border-radius: 4px; animation: fall 3.2s linear infinite;
 }
