@@ -32,13 +32,13 @@ const IMG_MAX = 1_500_000;
 
 function loadSettings() {
   const saved = store.get('settings', {});
-  const s = { mode: 'open', pttKey: 'KeyV', pttLabel: 'V', micId: '', notify: false, sounds: true, ...saved };
+  const s = { mode: 'open', pttKey: 'KeyV', pttLabel: 'V', micId: '', notify: false, sounds: true, filter: false, ...saved };
   delete s.quality; // older versions let people pick a lower voice quality
-  // Noise removal is not a choice: AI on computers, the browser's own filter on phones
-  // (the AI model is too heavy for some phones) and where AI isn't supported.
-  // Echo cancellation is always on, so people on speakers don't echo the room back.
+  // The voice goes out as the mic hears it unless the filter is switched on in settings.
+  // Filter on: AI on computers, the browser's own cleanup on phones (the AI model is too heavy
+  // for some phones) and where AI isn't supported; echo removal comes with it.
   delete s.headset;
-  s.noise = !IS_PHONE && aiNoiseSupported() ? 'ai' : 'browser';
+  s.noise = !s.filter ? 'off' : !IS_PHONE && aiNoiseSupported() ? 'ai' : 'browser';
   delete s.screen; // older versions let people pick a screen-share quality
   return s;
 }
@@ -1873,6 +1873,7 @@ function openSettings() {
   pendingKey = { code: S.settings.pttKey, label: S.settings.pttLabel };
   $('setKey').textContent = `الزر الحالي: ${pendingKey.label} (اضغط عشان تغيّره)`;
   $('setSounds').checked = S.settings.sounds !== false;
+  $('setFilter').checked = Boolean(S.settings.filter);
   refreshDevices();
   $('settings').showModal();
 }
@@ -1904,8 +1905,10 @@ $('setSounds').addEventListener('change', (e) => {
   if (e.target.checked) { audio.ensure(); audio.beep('unmute'); }
 });
 $('settingsForm').addEventListener('submit', async (e) => {
-  const micChanged = $('setMic').value !== S.settings.micId;
+  const micChanged = $('setMic').value !== S.settings.micId || $('setFilter').checked !== Boolean(S.settings.filter);
   S.settings.micId = $('setMic').value;
+  S.settings.filter = $('setFilter').checked;
+  S.settings.noise = !S.settings.filter ? 'off' : !IS_PHONE && aiNoiseSupported() ? 'ai' : 'browser';
   S.settings.pttKey = pendingKey.code;
   S.settings.pttLabel = pendingKey.label;
   const mode = document.querySelector('input[name=mode]:checked')?.value || 'open';
@@ -1926,7 +1929,7 @@ async function swapMic() {
     S.mic = mic;
     S.micStream = mic.stream;
     audio.setLocal(mic.stream);
-    toast(mic.ai ? 'المايك جاهز مع تنقية الذكاء الاصطناعي' : 'غيّرنا إعدادات المايك');
+    toast(mic.ai ? 'المايك جاهز مع تنقية الذكاء الاصطناعي' : S.settings.filter ? 'غيّرنا إعدادات المايك' : 'صوتك يوصل الحين مثل ما هو، بدون فلتر');
   } catch (err) {
     console.warn('swap mic', err);
     toast('ما قدرنا نغيّر المايك.', { error: true });

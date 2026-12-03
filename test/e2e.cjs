@@ -71,7 +71,17 @@ async function waitFor(page, fn, arg, timeout = 15000) {
   await b.click('.lobby-room[data-room="game1"]');
   check(await waitFor(b, () => window.__majlis.S.micTx && !window.__majlis.S.joining), 'B joined game1 and published mic');
 
-  check(await a.evaluate(() => window.__majlis.S.mic?.ai === true), 'AI noise removal is active on the mic');
+  // By default the voice goes out untouched; the filter in settings turns cleanup back on.
+  check(await a.evaluate(() => {
+    const m = window.__majlis.S.mic;
+    const st = m?.track?.getSettings?.() || {};
+    return m && m.ai === false && st.echoCancellation === false && st.noiseSuppression === false && st.autoGainControl === false;
+  }), 'mic goes out as it is: no filter, no echo removal, no volume levelling');
+  await a.click('#settingsBtn');
+  await a.check('#setFilter');
+  await a.click('#settingsForm button[type=submit]');
+  check(await waitFor(a, () => window.__majlis.S.mic?.ai === true), 'turning the filter on in settings brings AI noise removal back');
+  check(await a.evaluate(() => JSON.parse(localStorage.getItem('majlis:settings')).filter === true), 'the filter choice is remembered');
   const bitrate = await a.evaluate(async () => {
     const stats = await window.__majlis.S.pub.pc.getStats();
     let br = null;

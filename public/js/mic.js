@@ -1,5 +1,6 @@
-// Opens the microphone at full 48 kHz quality and, when chosen, runs it through
-// RNNoise (AI noise removal: keyboards, fans, background chatter) before it is sent.
+// Opens the microphone at full 48 kHz quality. By default the voice goes out exactly as the mic
+// hears it (noise: 'off'). With the filter on it runs through RNNoise (AI noise removal:
+// keyboards, fans, background chatter) or the browser's own cleanup before it is sent.
 import { RnnoiseWorkletNode, loadRnnoise } from '/vendor/noise-suppressor.js';
 
 let wasm = null;
@@ -9,15 +10,17 @@ export const aiNoiseSupported = () =>
   typeof AudioWorkletNode !== 'undefined' && typeof WebAssembly !== 'undefined';
 
 async function capture({ deviceId, noise }) {
+  const clean = noise !== 'off';
   const base = {
     channelCount: 1,
     sampleRate: 48000,
     sampleSize: 16,
-    // Always on: without it, people on speakers send everyone's voices back as echo.
-    echoCancellation: true,
+    // With the filter: echo removal, so people on speakers don't send everyone's voices back.
+    // Without it, the voice is untouched (no echo removal, no noise removal, no volume levelling).
+    echoCancellation: clean,
     // AI mode does its own noise removal; doing both makes voices sound thin.
     noiseSuppression: noise === 'browser',
-    autoGainControl: true,
+    autoGainControl: clean,
   };
   if (deviceId) {
     try {

@@ -18,9 +18,10 @@ https://majlis-saud.hollowzulfi.workers.dev
 
 - Mic is sent as full-band 48 kHz Opus at 128 kbps for everyone (Chrome's default is 32), with in-band FEC and no DTX.
 - Screen-share audio is stereo, up to 256 kbps.
-- AI noise removal, always on for computers (RNNoise via `@sapphi-red/web-noise-suppressor`, MIT) with an 80 Hz low-cut,
-  served from `/vendor/`. Measured: fan noise −51 dB, keyboard clicks −15 dB.
-- Echo cancellation is always on, so people on speakers do not echo.
+- By default the voice goes out exactly as the mic hears it: no noise removal, no echo removal, no volume levelling.
+- "فلتر الصوت" in settings turns cleanup on: AI noise removal on computers (RNNoise via `@sapphi-red/web-noise-suppressor`, MIT)
+  with an 80 Hz low-cut, served from `/vendor/` (measured: fan noise −51 dB, keyboard clicks −15 dB), the browser's own on phones,
+  plus echo cancellation for people on speakers.
 - Playback runs at 48 kHz through a limiter so boosted voices don't clip.
 
 ## Chat, status, screen share
