@@ -2,10 +2,13 @@
 // One SfuConnection = one RTCPeerConnection = one SFU session.
 // Every mutation on a session runs through a queue, as the SFU requires.
 
+// The private-link token: voice is only for people with an account.
+const token = () => { try { return JSON.parse(localStorage.getItem('majlis:token') || 'null') || ''; } catch { return ''; } };
+
 async function api(path, method, body) {
   const res = await fetch(`/api/sfu/${path}`, {
     method,
-    headers: body ? { 'content-type': 'application/json' } : {},
+    headers: { ...(body ? { 'content-type': 'application/json' } : {}), 'x-majlis-token': token() },
     body: body ? JSON.stringify(body) : undefined,
   });
   let data = null;

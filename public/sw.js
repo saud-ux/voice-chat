@@ -1,7 +1,7 @@
 // Service worker: lets the site install as an app, opens offline with the last
 // copy of the page, and shows "X joined" notifications.
-const CACHE = 'majlis-v1';
-const SHELL = ['/', '/css/app.css', '/js/app.js', '/js/sfu.js', '/js/audio.js', '/js/mic.js', '/favicon.svg', '/manifest.webmanifest', '/icons/icon-192.png'];
+const CACHE = 'majlis-v2';
+const SHELL = ['/', '/css/app.css', '/js/app.js', '/js/sfu.js', '/js/audio.js', '/js/mic.js', '/js/cards.js', '/css/cards.css', '/favicon.svg', '/manifest.webmanifest', '/icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
   self.skipWaiting();
@@ -21,6 +21,8 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname === '/ws' || url.pathname === '/sw.js') return;
+  // Private links (…/دخول/<token>) are not kept in the saved copies.
+  if (/^\/(in|%D8%AF%D8%AE%D9%88%D9%84)\//i.test(url.pathname)) return;
   e.respondWith(
     fetch(req)
       .then((res) => {

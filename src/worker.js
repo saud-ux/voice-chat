@@ -42,6 +42,12 @@ export default {
       return majlis().fetch(request);
     }
 
+    // Saud's admin key → his own account's token.
+    if (path === '/api/owner' && request.method === 'POST') {
+      if (Number(request.headers.get('content-length') || 0) > 2000) return json({ error: 'too_large' }, 413);
+      return majlis().fetch(request);
+    }
+
     // Public half of the key that signs notifications.
     if (path === '/api/push/key') {
       let key = null;
@@ -60,9 +66,23 @@ export default {
 
     if (path === '/api/ice') return iceServers(env);
 
-    if (path.startsWith('/api/sfu/')) return proxySfu(request, env, path.slice('/api/sfu/'.length));
+    if (path.startsWith('/api/sfu/')) {
+      // Voice is only for people with an account.
+      const check = await majlis().fetch(new Request('https://majlis/api/check', { headers: { 'x-majlis-token': request.headers.get('x-majlis-token') || '' } }));
+      if (!(await check.json()).ok) return json({ errorCode: 'forbidden', errorDescription: 'No account' }, 403);
+      return proxySfu(request, env, path.slice('/api/sfu/'.length));
+    }
 
     if (path.startsWith('/api/')) return json({ error: 'not_found' }, 404);
+
+    // Private links: …/دخول/<token> (or …/in/<token>) open the site, which keeps the token on the device.
+    const decodedPath = (() => { try { return decodeURIComponent(path); } catch { return path; } })();
+    if (/^\/(in|دخول)\/[a-z0-9-]{1,20}\/?$/.test(decodedPath) && (request.method === 'GET' || request.method === 'HEAD')) {
+      const res = serveStatic(new Request(new URL('/', url), { method: request.method, headers: request.headers }));
+      const out = new Response(res.body, res);
+      out.headers.set('referrer-policy', 'no-referrer');
+      return out;
+    }
 
     return serveStatic(request);
   },

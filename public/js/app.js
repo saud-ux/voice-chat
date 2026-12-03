@@ -2,6 +2,7 @@ import { SfuConnection } from './sfu.js';
 import { AudioEngine } from './audio.js';
 import { openMic, aiNoiseSupported } from './mic.js';
 import { WatchParty, parseYouTube } from './watch.js';
+import { cardHtml, faceHtml, showReveal, CardEditor } from './cards.js';
 import { VoiceRecorder, canRecord, voiceHtml, toggleVoice, rebindVoice, fmtDur } from './voice-note.js';
 
 // ---------------------------------------------------------------------------
@@ -46,6 +47,8 @@ function loadSettings() {
 
 const S = {
   me: { id: store.get('id', null), name: store.get('name', ''), status: store.get('status', '') },
+  token: null, // from the private link Saud sends; no token, no entry
+  cards: new Map(), // person id -> their card (name, nick, photo, banner, …)
   settings: loadSettings(),
   volumes: store.get('volumes', {}),
   localMutes: store.get('localMutes', {}),
@@ -109,6 +112,17 @@ Object.defineProperty(S, 'chat', {
     history.replaceState(null, '', location.pathname + location.search);
   }
 }
+// A private link (…/دخول/<token>) is remembered on this device, then the address bar goes back to "/".
+{
+  let path = location.pathname;
+  try { path = decodeURIComponent(path); } catch {}
+  const m = path.match(/^\/(?:in|دخول)\/([a-z0-9]{5}-[a-z0-9]{5})\/?$/);
+  if (m) {
+    store.set('token', m[1]);
+    history.replaceState(null, '', `/${location.search}${location.hash}`);
+  }
+  S.token = store.get('token', null);
+}
 if (!S.me.id) {
   S.me.id = (crypto.randomUUID?.() || String(Math.random()).slice(2) + Date.now()).replace(/[^A-Za-z0-9]/g, '').slice(0, 24);
   store.set('id', S.me.id);
@@ -138,7 +152,7 @@ function colorFor(id) {
   return COLORS[h % COLORS.length];
 }
 const initial = (name) => esc(Array.from(String(name || '؟').trim())[0] || '؟');
-const avatar = (m, size) => `<div class="avatar avatar-${size}" style="background:${colorFor(m.id)}" aria-hidden="true">${initial(m.name)}</div>`;
+const avatar = (m, size) => faceHtml(S.cards.get(m.id) || { name: m.name }, `avatar avatar-${size}`, colorFor(m.id));
 const roomById = (id) => S.rooms.find((r) => r.id === id);
 const membersIn = (roomId) => S.members.filter((m) => m.room === roomId);
 const volumeFor = (uid) => (S.localMutes[uid] ? 0 : S.volumes[uid] ?? 1);
@@ -166,7 +180,7 @@ let pingTimer = null;
 
 function connect() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  const q = new URLSearchParams({ id: S.me.id, name: S.me.name, status: S.me.status });
+  const q = new URLSearchParams({ token: S.token || '', status: S.me.status });
   const ws = new WebSocket(`${proto}://${location.host}/ws?${q}`);
   S.ws = ws;
   ws.onopen = () => {
@@ -190,6 +204,14 @@ function connect() {
     S.online = false;
     clearInterval(pingTimer);
     renderNet();
+    if (e.code === 4003) {
+      // The link was replaced or the account removed.
+      S.token = null;
+      store.set('token', null);
+      leaveRoom({ silent: true });
+      showLocked('الرابط هذا ما عاد يشتغل. اطلب من سعود رابط جديد.');
+      return;
+    }
     if (e.code === 4001) {
       S.replaced = true;
       leaveRoom({ silent: true });
@@ -226,6 +248,14 @@ const convVisible = (ch) => S.conv === ch && !(matchMedia('(max-width: 900px)').
 function onServer(m) {
   switch (m.t) {
     case 'welcome':
+      S.me.id = m.me.id;
+      S.me.name = m.me.name;
+      store.set('id', S.me.id);
+      store.set('name', S.me.name);
+      S.cards = new Map((m.cards || []).map((c) => [c.id, c]));
+      if (m.me.owner) S.admin = true;
+      if (m.accounts) editor.setData(m);
+      if (m.reveal && S.cards.get(S.me.id)) showReveal(S.cards.get(S.me.id), () => audio.ensure());
       S.rooms = m.rooms;
       S.people = new Map((m.people || []).map((p) => [p.id, p.name]));
       S.dms = new Map((m.dms || []).map((d) => [d.peer, { name: d.name, ts: d.ts, unread: d.unread }]));
@@ -239,6 +269,17 @@ function onServer(m) {
     case 'members':
       setMembers(m.members, false);
       break;
+    case 'cards':
+      S.cards = new Map((m.cards || []).map((c) => [c.id, c]));
+      if (S.cards.get(S.me.id)) S.me.name = S.cards.get(S.me.id).name;
+      for (const c of S.cards.values()) S.people.set(c.id, c.name);
+      render();
+      renderChat({ keepScroll: true });
+      renderConvs();
+      break;
+    case 'accounts': editor.setData(m); break;
+    case 'acct-saved': editor.onSaved(m); break;
+    case 'acct-error': editor.onError(m); break;
     case 'rooms':
       S.rooms = m.rooms;
       if (S.room && !roomById(S.room)) leaveRoom({ silent: true });
@@ -853,8 +894,8 @@ function memberStatusIcons(m) {
 
 function renderMe() {
   const me = { id: S.me.id, name: S.me.name };
-  $('meAvatar').style.background = colorFor(me.id);
-  $('meAvatar').textContent = Array.from(me.name.trim())[0] || '؟';
+  $('meAvatar').outerHTML = faceHtml(S.cards.get(me.id) || me, 'avatar avatar-40', colorFor(me.id)).replace('<span ', '<span id="meAvatar" ');
+  $('adminBtn').hidden = !S.admin;
   $('meName').textContent = me.name;
   const st = $('statusBtn');
   st.textContent = S.me.status || '+ حط حالتك';
@@ -1495,10 +1536,10 @@ async function prepareImage(file) {
 }
 
 async function uploadFile(blob, ch, kind) {
-  const q = new URLSearchParams({ uid: S.me.id, ch, ...(kind ? { kind } : {}) });
+  const q = new URLSearchParams({ ch, ...(kind ? { kind } : {}) });
   const res = await fetch(`/api/img?${q}`, {
     method: 'POST',
-    headers: { 'content-type': blob.type || 'application/octet-stream' },
+    headers: { 'content-type': blob.type || 'application/octet-stream', 'x-majlis-token': S.token || '' },
     body: blob,
   });
   if (!res.ok) throw new Error(`upload ${res.status}`);
@@ -1685,8 +1726,10 @@ function openPopover(uid, anchor) {
   const name = m?.name || personName(uid);
   popUid = uid;
   const pop = $('popover');
-  $('popAvatar').style.background = colorFor(uid);
-  $('popAvatar').textContent = Array.from(name)[0] || '؟';
+  const card = S.cards.get(uid);
+  $('popCard').innerHTML = card ? cardHtml(card, 'sm') : '';
+  pop.classList.toggle('has-card', Boolean(card));
+  $('popAvatar').outerHTML = faceHtml(card || { name }, 'avatar avatar-32', colorFor(uid)).replace('<span ', '<span id="popAvatar" ');
   $('popName').textContent = name;
   $('popStatus').textContent = [m?.status, m ? (m.room ? `في ${roomName(m.room)}` : 'بالمجلس بدون غرفة') : 'مو موجود الحين'].filter(Boolean).join(' · ');
   const sameRoom = Boolean(m && S.room && m.room === S.room);
@@ -1708,7 +1751,9 @@ function openPopover(uid, anchor) {
   const w = pop.offsetWidth;
   const h = pop.offsetHeight;
   pop.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2))}px`;
-  pop.style.top = `${r.bottom + 8 + h > innerHeight ? Math.max(8, r.top - h - 8) : r.bottom + 8}px`;
+  const top = r.bottom + 8 + h > innerHeight ? r.top - h - 8 : r.bottom + 8;
+  // Taller than the space above and below (the card makes it tall): keep it on screen.
+  pop.style.top = `${Math.max(8, Math.min(top, innerHeight - h - 8))}px`;
   (sameRoom ? $('popVol') : $('popDm')).focus();
 }
 function closePopover() {
@@ -1785,7 +1830,6 @@ async function refreshDevices() {
 }
 
 function openSettings() {
-  $('setName').value = S.me.name;
   document.querySelectorAll('input[name=mode]').forEach((r) => { r.checked = r.value === S.settings.mode; });
   pendingKey = { code: S.settings.pttKey, label: S.settings.pttLabel };
   $('setKey').textContent = `الزر الحالي: ${pendingKey.label} (اضغط عشان تغيّره)`;
@@ -1816,14 +1860,7 @@ window.addEventListener('keydown', (e) => {
 
 $('settingsClose').addEventListener('click', () => $('settings').close());
 $('settingsForm').addEventListener('submit', async (e) => {
-  const name = $('setName').value.trim().slice(0, 24);
-  if (!name) { e.preventDefault(); return; }
   const micChanged = $('setMic').value !== S.settings.micId;
-  if (name !== S.me.name) {
-    S.me.name = name;
-    store.set('name', name);
-    send({ t: 'rename', name });
-  }
   S.settings.micId = $('setMic').value;
   S.settings.pttKey = pendingKey.code;
   S.settings.pttLabel = pendingKey.label;
@@ -2246,21 +2283,43 @@ function start() {
   connect();
 }
 
-$('loginForm').addEventListener('submit', (e) => {
-  e.preventDefault();
-  const name = $('loginName').value.trim().slice(0, 24);
-  if (!name) return;
-  S.me.name = name;
-  store.set('name', name);
-  audio.ensure();
-  start();
-});
-
-if (S.me.name) start();
-else {
+function showLocked(text) {
+  $('app').hidden = true;
+  $('reveal').hidden = true;
+  if (text) $('lockedText').textContent = text;
   $('login').hidden = false;
-  $('loginName').focus();
 }
+
+// Saud's card editor (only works for him: the server checks).
+const editor = new CardEditor({
+  send,
+  toast,
+  upload: (blob) => uploadFile(blob, 'card', 'avatar'),
+});
+$('adminBtn').addEventListener('click', () => editor.open());
+
+async function boot() {
+  // The owner's key (…/#admin=<key>) becomes Saud's own account on this device.
+  if (!S.token && S.adminKey) {
+    try {
+      const res = await fetch('/api/owner', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ key: S.adminKey, id: S.me.id, name: S.me.name }),
+      });
+      if (res.ok) {
+        S.token = (await res.json()).token;
+        store.set('token', S.token);
+      } else if (res.status === 403) {
+        S.adminKey = null;
+        store.set('adminKey', null);
+      }
+    } catch {}
+  }
+  if (S.token) start();
+  else showLocked();
+}
+boot();
 
 // Handy for debugging from the browser console.
 window.__majlis = { S, audio, send };

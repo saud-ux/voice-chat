@@ -4,6 +4,7 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
+const { makeLinks, enter } = require('./accounts.cjs');
 
 const BASE = process.argv[2] || 'http://127.0.0.1:8787';
 const FAKE = process.argv.includes('--fake-sfu');
@@ -52,6 +53,8 @@ window.onYouTubeIframeAPIReady?.();
     args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'],
   });
 
+  const links = await makeLinks(BASE, ['هتان', 'نواف', 'جود']);
+
   let sfuPage = null;
   if (FAKE) {
     sfuPage = await browser.newPage();
@@ -78,10 +81,7 @@ window.onYouTubeIframeAPIReady?.();
     page.on('dialog', (d) => d.accept());
     page.on('pageerror', (e) => console.log(`[${name}] pageerror`, e.message));
     page.on('console', (m) => { if (m.type() === 'error') console.log(`[${name}] console`, m.text()); });
-    await page.goto(`/${hash}`);
-    await page.fill('#loginName', name);
-    await page.click('#loginForm button[type=submit]');
-    await waitFor(page, () => window.__majlis?.S.online);
+    await enter(page, links[name]);
     page.id = await page.evaluate(() => window.__majlis.S.me.id);
     page.ctx = ctx;
     return page;
@@ -139,7 +139,7 @@ window.onYouTubeIframeAPIReady?.();
   check(await waitFor(b, () => !document.querySelector('#msgs .voice.playing'), null, 8000), 'it stops at the end');
   check(await b.evaluate(() => document.querySelector('#msgs .voice-time').textContent) !== '0:00', 'shows its length again after playing');
   const upload = await b.evaluate(async () => {
-    const r = await fetch(`/api/img?uid=${window.__majlis.S.me.id}&ch=room&kind=voice`, { method: 'POST', body: new Uint8Array(5000) });
+    const r = await fetch('/api/img?ch=room&kind=voice', { method: 'POST', headers: { 'x-majlis-token': window.__majlis.S.token }, body: new Uint8Array(5000) });
     return r.status;
   });
   check(upload === 415, 'server refuses a "voice message" that is not audio');

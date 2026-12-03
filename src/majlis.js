@@ -44,6 +44,36 @@ const snippet = (m) => cut([m.text, m.img ? '📷 صورة' : '', m.voice ? '�
 // Pictures and voice messages are stored the same way; these are the stored file ids a message uses.
 const filesOf = (m) => [m.img?.id, m.voice?.id].filter(Boolean);
 const VOICE_MAX_SEC = 120;
+// Accounts: Saud makes one per friend; each gets a private link (…/دخول/<token>).
+const TOKEN_ABC = 'abcdefghijkmnpqrstuvwxyz23456789';
+const newToken = () => {
+  const b = crypto.getRandomValues(new Uint8Array(10));
+  const s = Array.from(b, (x) => TOKEN_ABC[x % TOKEN_ABC.length]).join('');
+  return `${s.slice(0, 5)}-${s.slice(5)}`;
+};
+const cleanToken = (s) => (/^[a-z0-9]{5}-[a-z0-9]{5}$/.test(String(s ?? '')) ? String(s) : null);
+const cleanText = (s, n) => cut(strip(s), n).trim();
+const cleanColor = (s) => (/^#[0-9a-f]{6}$/i.test(String(s ?? '')) ? String(s).toLowerCase() : '');
+function cleanCard(m) {
+  return {
+    name: cleanName(m.name),
+    nick: cleanText(m.nick, 30),
+    role: cleanText(m.role, 80),
+    quote: cleanText(m.quote, 80),
+    emoji: cleanText(m.emoji, 4),
+    color: cleanColor(m.color),
+    games: (Array.isArray(m.games) ? m.games : []).map((g) => cleanText(g, 24)).filter(Boolean).slice(0, 6),
+    stats: (Array.isArray(m.stats) ? m.stats : [])
+      .map((x) => [cleanText(x?.[0], 16), Math.max(0, Math.min(100, Math.round(Number(x?.[1]) || 0)))])
+      .filter((x) => x[0]).slice(0, 5),
+  };
+}
+// What everyone may see of an account (never the token).
+const publicCard = (acc) => ({
+  id: acc.id, name: acc.name, nick: acc.nick || '', role: acc.role || '', quote: acc.quote || '', emoji: acc.emoji || '',
+  color: acc.color || '', games: acc.games || [], stats: acc.stats || [], photo: acc.photo || null, banner: acc.banner || null,
+  owner: Boolean(acc.owner),
+});
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const json = (data, status = 200) =>
@@ -90,13 +120,28 @@ export class Majlis extends DurableObject {
   async fetch(request) {
     const url = new URL(request.url);
     if (url.pathname === '/api/img' && request.method === 'POST') return this.uploadImage(request, url);
+    if (url.pathname === '/api/owner' && request.method === 'POST') return this.ownerLogin(request);
+    if (url.pathname === '/api/check') return json({ ok: Boolean(await this.accountByToken(request.headers.get('x-majlis-token'))) });
     const img = url.pathname.match(/^\/api\/img\/([0-9a-f-]{36})$/);
     if (img) return this.serveImage(img[1], request);
     if (url.pathname !== '/ws') return json({ error: 'not_found' }, 404);
 
-    const id = cleanId(url.searchParams.get('id'));
-    const name = cleanName(url.searchParams.get('name'));
-    if (!id || !name) return new Response('Bad identity', { status: 400 });
+    // Only people Saud made an account for get in: the token from their private link says who they are.
+    const acc = await this.accountByToken(url.searchParams.get('token'));
+    if (!acc) {
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      server.accept();
+      server.close(4003, 'no_account');
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    const { id, name } = acc;
+    let reveal = false;
+    if (!acc.seen) {
+      // First time in: they see the card Saud made for them.
+      reveal = !acc.owner;
+      await this.updateAccount(id, { seen: Date.now() });
+    }
 
     // Same person opening the site again (another tab/device): replace the old connection.
     for (const ws of this.ctx.getWebSockets()) {
@@ -114,7 +159,7 @@ export class Majlis extends DurableObject {
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({
       id, name, status: cleanStatus(url.searchParams.get('status')), room: null, sessionId: null, mic: null, screen: null, cam: null,
-      muted: false, deaf: false, admin: false, fmute: Boolean(fmute[id]), since: Date.now(), gone: false,
+      muted: false, deaf: false, admin: Boolean(acc.owner), fmute: Boolean(fmute[id]), since: Date.now(), gone: false,
     });
     await this.rememberPerson(id, name);
     server.send(JSON.stringify({
@@ -123,7 +168,12 @@ export class Majlis extends DurableObject {
       members: this.members(),
       people: await this.peopleList(),
       dms: await this.dmSummary(id),
+      me: { id, name, owner: Boolean(acc.owner) },
+      cards: await this.cards(),
+      reveal,
+      ...(acc.owner ? await this.adminData() : {}),
     }));
+    if (reveal) await this.sendAdmins();
     this.broadcastMembers();
     await this.ensureAlarm();
     return new Response(null, { status: 101, webSocket: client });
@@ -167,8 +217,143 @@ export class Majlis extends DurableObject {
   }
 
   async peopleList() {
+    return Object.values(await this.accounts()).map(({ id, name }) => ({ id, name }));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Accounts and cards
+  // ---------------------------------------------------------------------------
+  async accounts() { return (await this.store.get('accounts')) || {}; }
+
+  async accountByToken(token) {
+    const t = cleanToken(token);
+    if (!t) return null;
+    const accs = await this.accounts();
+    for (const acc of Object.values(accs)) if (acc.token && (await sameSecret(acc.token, t))) return acc;
+    return null;
+  }
+
+  async updateAccount(id, changes) {
+    const accs = await this.accounts();
+    if (!accs[id]) return null;
+    accs[id] = { ...accs[id], ...changes };
+    await this.store.put('accounts', accs);
+    return accs[id];
+  }
+
+  async cards() { return Object.values(await this.accounts()).map(publicCard); }
+
+  // Saud's view: everyone's link, whether they came in yet, and people who used the site
+  // before accounts existed (so a new account can keep their old chats).
+  async adminData() {
+    const accs = await this.accounts();
     const people = (await this.store.get('people')) || {};
-    return Object.entries(people).map(([id, p]) => ({ id, name: p.name }));
+    return {
+      accounts: Object.values(accs).map((a) => ({ ...publicCard(a), token: a.token, seen: a.seen || null, created: a.created })),
+      legacy: Object.entries(people).filter(([id]) => !accs[id]).map(([id, p]) => ({ id, name: p.name })),
+    };
+  }
+
+  async sendAdmins() {
+    const admins = this.live().filter((a) => a.admin);
+    if (!admins.length) return;
+    const data = { t: 'accounts', ...(await this.adminData()) };
+    for (const a of admins) for (const s of this.socketsOf(a.id)) this.send(s.ws, data);
+  }
+
+  async broadcastCards() {
+    this.broadcast({ t: 'cards', cards: await this.cards() });
+    await this.sendAdmins();
+  }
+
+  // The owner's key (…/#admin=<key>) turns into Saud's own account the first time.
+  async ownerLogin(request) {
+    let body;
+    try { body = await request.json(); } catch { return json({ error: 'bad' }, 400); }
+    const key = typeof body?.key === 'string' && body.key.length < 200 ? body.key : '';
+    if (!this.env.ADMIN_KEY || !key || !(await sameSecret(key, this.env.ADMIN_KEY))) return json({ error: 'bad_key' }, 403);
+    const accs = await this.accounts();
+    let owner = Object.values(accs).find((a) => a.owner);
+    if (!owner) {
+      const id = cleanId(body.id) || crypto.randomUUID().replace(/-/g, '').slice(0, 24);
+      owner = {
+        ...cleanCard({ name: cleanName(body.name) || 'سعود', nick: 'صاحب المجلس', emoji: '👑' }),
+        id, token: newToken(), owner: true, created: Date.now(), seen: Date.now(), photo: null, banner: null,
+      };
+      accs[id] = { ...accs[id], ...owner };
+      await this.store.put('accounts', accs);
+    }
+    return json({ token: owner.token });
+  }
+
+  async closeSocketsOf(uid) {
+    for (const { ws, a } of this.socketsOf(uid)) {
+      a.gone = true;
+      ws.serializeAttachment(a);
+      try { ws.close(4003, 'no_account'); } catch {}
+    }
+    this.broadcastMembers();
+    await this.tidyRooms();
+  }
+
+  async accountOp(ws, a, m) {
+    if (!a.admin) return;
+    const accs = await this.accounts();
+    const reply = (msg) => this.send(ws, msg);
+    if (m.op === 'save') {
+      const card = cleanCard(m.card || {});
+      if (!card.name) return reply({ t: 'acct-error', code: 'no_name' });
+      let id = cleanId(m.id);
+      const fresh = !id || !accs[id];
+      if (fresh) {
+        if (Object.keys(accs).length >= 100) return reply({ t: 'acct-error', code: 'too_many' });
+        // Reuse the id of someone who used the site before, so their private chats stay.
+        const from = cleanId(m.from);
+        id = from && !accs[from] ? from : crypto.randomUUID().replace(/-/g, '').slice(0, 24);
+      }
+      const old = accs[id] || { id, token: newToken(), created: Date.now(), seen: null, photo: null, banner: null };
+      const next = { ...old, ...card, id };
+      for (const k of ['photo', 'banner']) {
+        if (!(k in (m.card || {}))) continue;
+        const v = m.card[k] === null ? null : cleanUuid(m.card[k]);
+        if (v) {
+          const meta = await this.store.get(`imgmeta:${v}`);
+          if (!meta || meta.kind !== 'avatar') continue;
+          if (meta.used !== id) { meta.used = id; await this.store.put(`imgmeta:${v}`, meta); }
+          await this.setPending(v, 0);
+        }
+        if (old[k] && old[k] !== v) await this.deleteImage(old[k]);
+        next[k] = v;
+      }
+      accs[id] = next;
+      await this.store.put('accounts', accs);
+      // A new name shows up right away for whoever is online with it.
+      for (const s of this.socketsOf(id)) {
+        if (s.a.name !== next.name) { s.a.name = next.name; s.ws.serializeAttachment(s.a); }
+      }
+      await this.rememberPerson(id, next.name);
+      this.broadcastMembers();
+      await this.broadcastCards();
+      return reply({ t: 'acct-saved', id, fresh });
+    }
+    const id = cleanId(m.id);
+    const acc = id && accs[id];
+    if (!acc) return;
+    if (m.op === 'relink') {
+      // The old link stops working, and devices that came in with it are sent out.
+      if (acc.owner) return;
+      acc.token = newToken();
+      await this.store.put('accounts', accs);
+      await this.closeSocketsOf(id);
+      await this.sendAdmins();
+    } else if (m.op === 'delete') {
+      if (acc.owner) return;
+      delete accs[id];
+      await this.store.put('accounts', accs);
+      for (const k of ['photo', 'banner']) if (acc[k]) await this.deleteImage(acc[k]);
+      await this.closeSocketsOf(id);
+      await this.broadcastCards();
+    }
   }
 
   send(ws, msg) {
@@ -298,15 +483,7 @@ export class Majlis extends DurableObject {
         this.broadcastMembers();
         break;
       }
-      case 'rename': {
-        const name = cleanName(m.name);
-        if (!name) return;
-        a.name = name;
-        ws.serializeAttachment(a);
-        await this.rememberPerson(a.id, name);
-        this.broadcastMembers();
-        break;
-      }
+      case 'acct': await this.accountOp(ws, a, m); break;
       case 'status': {
         a.status = cleanStatus(m.text);
         ws.serializeAttachment(a);
@@ -331,7 +508,7 @@ export class Majlis extends DurableObject {
       case 'push': await this.setPush(a, m); break;
       case 'auth': {
         const ok = Boolean(this.env.ADMIN_KEY && typeof m.key === 'string' && m.key.length < 200 && (await sameSecret(m.key, this.env.ADMIN_KEY)));
-        a.admin = ok;
+        a.admin = ok || Boolean((await this.accounts())[a.id]?.owner);
         ws.serializeAttachment(a);
         this.send(ws, { t: 'auth', ok });
         this.broadcastMembers();
@@ -758,16 +935,18 @@ export class Majlis extends DurableObject {
   // Pictures in chat
   // ---------------------------------------------------------------------------
   async uploadImage(request, url) {
-    const uid = cleanId(url.searchParams.get('uid'));
+    const acc = await this.accountByToken(request.headers.get('x-majlis-token'));
+    const uid = acc?.id;
     const sender = uid && this.live().find((a) => a.id === uid);
-    const c = sender && (await this.channel(sender, url.searchParams.get('ch') || 'room'));
+    const kind = { voice: 'voice', avatar: 'avatar' }[url.searchParams.get('kind')] || 'image';
+    // Profile pictures and banners: only Saud uploads them, from the card editor.
+    const c = kind === 'avatar' ? (acc?.owner ? { key: 'card' } : null) : sender && (await this.channel(sender, url.searchParams.get('ch') || 'room'));
     if (!c) return json({ error: 'not_allowed' }, 403);
     const now = Date.now();
-    if (now - (this.lastUpload.get(uid) || 0) < 1000) return json({ error: 'slow_down' }, 429);
+    if (kind !== 'avatar' && now - (this.lastUpload.get(uid) || 0) < 1000) return json({ error: 'slow_down' }, 429);
     this.lastUpload.set(uid, now);
     const buf = new Uint8Array(await request.arrayBuffer());
     if (!buf.length || buf.length > IMG_MAX) return json({ error: 'too_large' }, 413);
-    const kind = url.searchParams.get('kind') === 'voice' ? 'voice' : 'image';
     const type = kind === 'voice' ? sniffAudio(buf) : sniffImage(buf);
     if (!type) return json({ error: kind === 'voice' ? 'not_audio' : 'not_image' }, 415);
     const id = crypto.randomUUID();

@@ -6,6 +6,7 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
+const { makeLinks, enter } = require('./accounts.cjs');
 const http = require('http');
 
 const BASE = process.argv[2] || 'http://127.0.0.1:8787';
@@ -56,6 +57,8 @@ window.onYouTubeIframeAPIReady?.();
     args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'],
   });
 
+  const links = await makeLinks(BASE, ['سعود', 'خالد', 'فهد', 'نوف', 'ريم']);
+
   let sfuPage = null;
   if (FAKE) {
     sfuPage = await browser.newPage();
@@ -80,10 +83,7 @@ window.onYouTubeIframeAPIReady?.();
     page.on('dialog', (d) => d.accept());
     page.on('pageerror', (e) => console.log(`[${name}] pageerror`, e.message));
     page.on('console', (m) => { if (m.type() === 'error') console.log(`[${name}] console`, m.text()); });
-    await page.goto(`/${hash}`);
-    await page.fill('#loginName', name);
-    await page.click('#loginForm button[type=submit]');
-    await waitFor(page, () => window.__majlis?.S.online);
+    await enter(page, links[name]);
     page.id = await page.evaluate(() => window.__majlis.S.me.id);
     page.ctx = ctx;
     return page;

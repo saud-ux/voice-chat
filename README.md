@@ -48,10 +48,29 @@ https://majlis-saud.hollowzulfi.workers.dev
 - `@name` in a room chat: suggestions while typing; the person gets a pop-up with "روح للغرفة"
   if they're online somewhere else, or a notification if they're away.
 
+## Accounts and personality cards
+
+The site is closed: only people Saud made an account for get in. Anyone without a link sees a locked page,
+and the voice server proxy refuses them too.
+
+- Saud opens `https://<site>/#admin=<key>` once (secret `ADMIN_KEY`). That makes his own account; from then
+  on the crown button next to the site name opens **بطاقات الشلة**.
+- There he adds each friend and fills their card: name, title (اللقب), their role in the group, their famous line,
+  games, any stats he likes (0–100), a sticker emoji and a color, plus a **profile picture** and a **banner**
+  (pick a picture, drag and zoom to fit; stored like chat pictures). The preview shows the card as they will see it.
+- Each account has a private link `https://<site>/دخول/<token>` (`/in/<token>` works too): copy it or send it on WhatsApp.
+  The device remembers it, so they open the plain site after that. "رابط جديد" makes a new link: the old one stops
+  working and devices that came in with it are sent out.
+- The first time a friend opens their link they see their card (the surprise), then go in. Saud's list shows who has.
+- Names and cards change only from Saud's editor; everyone can still set their own status.
+- When adding someone, Saud can pick from people who used the site before accounts existed, so their private
+  messages stay with them.
+- Profile pictures show everywhere a person's round avatar is; tapping a person shows their card above the usual
+  controls.
+
 ## Owner powers
 
-Set the secret `ADMIN_KEY` and open `https://<site>/#admin=<key>` once on each of your devices
-(the key is remembered and removed from the address bar). The owner gets a crown and, from anyone's
+The owner's account (see above; on other devices, use the owner's own link from the card editor) gets a crown and, from anyone's
 card (tap their tile or their name in the room list):
 
 - mute their mic for everyone (stays until you give it back, even if they reload),
@@ -104,6 +123,7 @@ For local development put the same values in `.dev.vars` and run `npm run dev`.
 
 ## Tests
 
+The tests make their accounts through `ADMIN_KEY` (`test/accounts.cjs`).
 `test/e2e.cjs` drives two (then three) browsers through joining, hearing each other, chat,
 mute, per-person volume, push-to-talk, screen share, room switching and the phone layout.
 
@@ -114,6 +134,7 @@ node test/e2e.cjs https://<your-worker>.workers.dev  # against the real deployme
 node test/features.e2e.cjs http://127.0.0.1:8787 --fake-sfu  # owner powers, private messages, mentions,
                                                             # temporary rooms, YouTube together
 node test/media.e2e.cjs http://127.0.0.1:8787 --fake-sfu     # voice messages, editing, YouTube queue, cameras
+node test/accounts.e2e.cjs http://127.0.0.1:8787              # locked site, card editor, private links
 node test/push.test.mjs                              # notification encryption vs. the RFC 8291 example
 ```
 

@@ -15,9 +15,10 @@
 <meta name="description" content="غرف صوتية للشلة: سوالف ولعب ومشاركة شاشة">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Readex+Pro:wght@400;500;600;700&family=Tajawal:wght@400;500;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lalezar&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Readex+Pro:wght@400;500;600;700&family=Tajawal:wght@400;500;700;800&display=swap">
 <script>try { const t = JSON.parse(localStorage.getItem('majlis:theme') || 'null'); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
 <link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="/css/cards.css">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -60,16 +61,20 @@
   </defs>
 </svg>
 
-<!-- Name screen -->
-<div id="login" class="login" hidden>
-  <form id="loginForm" class="panel login-card">
-    <div class="logo logo-lg"><svg><use href="#i-head"/></svg></div>
+<!-- No private link: the site is closed -->
+<div id="login" class="locked" hidden>
+  <div class="locked-card">
+    <div class="locked-sticker">🔒</div>
     <h1>مجلس سعود</h1>
-    <p class="muted">اكتب اسمك وادخل، وبعدها اختر الغرفة</p>
-    <label for="loginName" class="label">اسمك</label>
-    <input id="loginName" class="input" maxlength="24" autocomplete="nickname" required placeholder="مثلاً: سعود">
-    <button type="submit" class="btn btn-accent btn-wide">ادخل</button>
-  </form>
+    <p id="lockedText">المجلس خاص. تحتاج رابطك من سعود عشان تدخل.</p>
+  </div>
+</div>
+
+<!-- First time in: the card Saud made for you -->
+<div id="reveal" class="reveal" hidden>
+  <div class="confetti" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <div id="revealCard" class="reveal-card"></div>
+  <button type="button" id="revealGo" class="stk-btn stk-big">ادخل ←</button>
 </div>
 
 <div id="app" class="app" hidden data-tab="call">
@@ -79,6 +84,7 @@
       <div class="logo"><svg><use href="#i-head"/></svg></div>
       <h1>مجلس سعود</h1>
       <span id="netDot" class="net-dot" title="الاتصال بالمجلس"></span>
+      <button type="button" id="adminBtn" class="icon-btn admin-btn" hidden aria-label="بطاقات الشلة" title="بطاقات الشلة"><svg><use href="#i-crown"/></svg></button>
     </div>
     <div class="section-label">الغرف الصوتية</div>
     <nav id="rooms" class="rooms"></nav>
@@ -156,7 +162,8 @@
 
 <!-- Per-person volume -->
 <div id="popover" class="popover panel" hidden role="dialog" aria-label="الشخص">
-  <div class="pop-head"><div id="popAvatar" class="avatar avatar-32"></div><div class="who"><b id="popName"></b><small id="popStatus"></small></div></div>
+  <div id="popCard"></div>
+  <div class="pop-head" id="popHead"><div id="popAvatar" class="avatar avatar-32"></div><div class="who"><b id="popName"></b><small id="popStatus"></small></div></div>
   <button type="button" id="popDm" class="btn btn-wide pop-dm"><svg><use href="#i-mail"/></svg><span>رسالة خاصة</span></button>
   <div id="popVolBox">
     <label for="popVol" class="label">مستوى صوته <span id="popVolVal"></span></label>
@@ -179,8 +186,7 @@
       <h2>الإعدادات</h2>
       <button type="button" class="icon-btn" id="settingsClose" aria-label="إغلاق"><svg><use href="#i-x"/></svg></button>
     </div>
-    <label for="setName" class="label">اسمك</label>
-    <input id="setName" class="input" maxlength="24" required>
+    <p class="muted set-name">اسمك وبطاقتك يغيّرها سعود بس 😏</p>
 
     <label for="setMic" class="label">المايك</label>
     <select id="setMic" class="input"></select>
@@ -276,6 +282,59 @@
 </dialog>
 
 <div id="toasts" class="toasts" aria-live="assertive"></div>
+
+<!-- Saud's card editor -->
+<dialog id="adminDlg" class="adm-dlg">
+  <div class="adm">
+    <aside class="adm-list">
+      <div class="adm-h"><span>👑</span><b>بطاقات الشلة</b><button type="button" class="icon-btn" id="adminClose" aria-label="إغلاق"><svg><use href="#i-x"/></svg></button></div>
+      <p class="adm-sl" id="admCount"></p>
+      <div id="admRows"></div>
+      <button type="button" class="adm-add" id="admAdd">+ أضف واحد</button>
+    </aside>
+    <main class="adm-ed" id="admEd">
+      <div class="adm-mh"><h3 id="admTitle"></h3><span id="admSaved" class="adm-saved"></span></div>
+      <div id="admLegacy" class="adm-legacy" hidden></div>
+      <div class="adm-form">
+        <div class="adm-ups">
+          <div class="adm-up"><div id="upPhoto" class="up-ph"></div><div><b>صورة البروفايل</b><small>تطلع بدل الحرف في كل مكان</small><div class="up-btns"><button type="button" id="upPhotoPick">📷 اختر صورة</button><button type="button" id="upPhotoDel" class="rm">شيل</button></div></div></div>
+          <div class="adm-up"><div id="upBanner" class="up-bn"></div><div><b>البنر</b><small>يطلع ورا اسمه في البطاقة</small><div class="up-btns"><button type="button" id="upBannerPick">🖼 اختر صورة</button><button type="button" id="upBannerDel" class="rm">شيل</button></div></div></div>
+        </div>
+        <label>الاسم<input id="fName" maxlength="24" required></label>
+        <label>اللقب<input id="fNick" maxlength="30" placeholder="مثلاً: المتأخر الرسمي"></label>
+        <label class="full">دوره بالشلة<input id="fRole" maxlength="80" placeholder="مثلاً: يقول «دقيقة» ويجي بعد ساعة"></label>
+        <label class="full">جملته المشهورة<input id="fQuote" maxlength="80" placeholder="مثلاً: «دقيقة وجاي»"></label>
+        <label>ستيكر (إذا ما فيه صورة)<input id="fEmoji" maxlength="4" placeholder="🐢"></label>
+        <label>لونه<input id="fColor" type="color" value="#2563eb"></label>
+        <label class="full">ألعابه<div class="adm-tags" id="fGames"></div></label>
+        <div class="full"><span class="adm-lbl">الإحصائيات (تكتب أي شي)</span><div id="fStats" class="adm-stats"></div><button type="button" id="addStat" class="adm-more">+ إحصائية</button></div>
+        <div class="full adm-actions"><button type="button" id="admSave" class="stk-btn">حفظ</button><button type="button" id="admDelete" class="adm-del">احذفه</button></div>
+      </div>
+    </main>
+    <aside class="adm-pv">
+      <p class="adm-sl">كذا بيشوفها</p>
+      <div id="admPreview"></div>
+      <div class="adm-link" id="admLink">
+        <small id="admLinkTitle"></small>
+        <div class="lk"><code id="admLinkUrl" dir="ltr"></code><button type="button" id="admCopy">انسخ</button></div>
+        <div class="la"><a id="admWa" target="_blank" rel="noopener">📲 أرسله واتساب</a><button type="button" id="admRelink">↻ رابط جديد</button></div>
+        <small id="admSeen" class="wt"></small>
+      </div>
+    </aside>
+  </div>
+</dialog>
+
+<!-- Fit a picture into the circle / the banner -->
+<dialog id="cropDlg" class="crop-dlg">
+  <div class="crop">
+    <b id="cropTitle"></b>
+    <div class="cbox" id="cropBox"><canvas id="cropCanvas"></canvas><span class="ring" id="cropRing"></span></div>
+    <div class="zoom"><span>➖</span><input type="range" id="cropZoom" min="100" max="400" value="100"><span>➕</span></div>
+    <small>اسحب الصورة عشان تضبط مكانها، وكبّر أو صغّر</small>
+    <div class="dr"><button type="button" id="cropOk" class="stk-btn">تم ✓</button><button type="button" id="cropCancel" class="ghost">إلغاء</button></div>
+  </div>
+</dialog>
+<input type="file" id="cropFile" accept="image/*" hidden>
 
 <script type="module" src="/js/app.js"></script>
 </body>

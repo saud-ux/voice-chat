@@ -4,6 +4,7 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
+const { makeLinks, enter } = require('./accounts.cjs');
 const http = require('http');
 
 const BASE = process.argv[2] || 'http://127.0.0.1:8787';
@@ -27,6 +28,8 @@ async function waitFor(page, fn, arg, timeout = 15000) {
       '--auto-select-desktop-capture-source=Entire screen', '--enable-usermedia-screen-capturing'],
   });
 
+  const links = await makeLinks(BASE, ['سعود', 'خالد', 'ريان', 'تجربة']);
+
   let sfuPage = null;
   if (FAKE) {
     sfuPage = await browser.newPage();
@@ -49,10 +52,7 @@ async function waitFor(page, fn, arg, timeout = 15000) {
     page.on('dialog', (d) => d.accept());
     page.on('pageerror', (e) => console.log(`[${name}] pageerror`, e.message));
     page.on('console', (m) => { if (m.type() === 'error') console.log(`[${name}] console`, m.text()); });
-    await page.goto('/');
-    await page.fill('#loginName', name);
-    await page.click('#loginForm button[type=submit]');
-    await waitFor(page, () => window.__majlis?.S.online);
+    await enter(page, links[name]);
     return page;
   }
 
@@ -259,8 +259,7 @@ async function waitFor(page, fn, arg, timeout = 15000) {
   check(manifest.display === 'standalone' && manifest.icons.some((i) => i.purpose === 'maskable'), 'app manifest is installable (standalone + maskable icon)');
   const iconsOk = await app.evaluate(async (list) => (await Promise.all(list.map((i) => fetch(i.src)))).every((r) => r.ok && r.headers.get('content-type') === 'image/png'), manifest.icons);
   check(iconsOk, 'app icons load');
-  await app.fill('#loginName', 'تجربة');
-  await app.click('#loginForm button[type=submit]');
+  await enter(app, links['تجربة']);
   check(await waitFor(app, async () => (await navigator.serviceWorker.ready).active?.state === 'activated', null, 10000), 'service worker is active');
 
   // Reload restores identity, other tab is replaced
