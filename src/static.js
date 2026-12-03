@@ -15,8 +15,26 @@ export function serveStatic(request) {
   }
   if (request.headers.get('If-None-Match') === ETAG) return new Response(null, { status: 304, headers: { ETag: ETAG } });
   const vendor = pathname.startsWith('/vendor/');
-  return new Response(request.method === 'HEAD' ? null : bodyOf(pathname, file), {
+  let body = bodyOf(pathname, file);
+  let status = 200;
+  const extra = {};
+  // Byte ranges for binary files: Safari won't play a video without them.
+  const range = file[2] && /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('Range') || '');
+  if (range && (range[1] || range[2])) {
+    const size = body.length;
+    let start = range[1] ? Number(range[1]) : size - Number(range[2]);
+    let end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+    start = Math.max(0, start);
+    if (start > end || start >= size) return new Response(null, { status: 416, headers: { 'content-range': `bytes */${size}` } });
+    body = body.subarray(start, end + 1);
+    status = 206;
+    extra['content-range'] = `bytes ${start}-${end}/${size}`;
+  }
+  if (file[2]) extra['accept-ranges'] = 'bytes';
+  return new Response(request.method === 'HEAD' ? null : body, {
+    status,
     headers: {
+      ...extra,
       'content-type': file[1],
       'cache-control': vendor ? 'public, max-age=86400' : 'no-cache',
       etag: ETAG,

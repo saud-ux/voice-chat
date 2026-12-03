@@ -142,6 +142,11 @@ a:hover { color: var(--text); }
 
 .logo { width: 40px; height: 40px; border-radius: 10px; background: var(--grad); color: var(--on-accent); display: grid; place-items: center; flex: none; }
 .logo svg { width: 22px; height: 22px; }
+.logo-img { background: none; padding: 0; object-fit: cover; }
+/* The opening video; its background color matches the video's edges. */
+.intro { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; background: #1d2127; transition: opacity .4s ease; cursor: pointer; }
+.intro video { width: min(100vw, 100vh); height: min(100vw, 100vh); object-fit: cover; pointer-events: none; }
+.intro.out { opacity: 0; pointer-events: none; }
 .logo-lg { width: 64px; height: 64px; border-radius: 16px; margin: 0 auto; }
 .logo-lg svg { width: 34px; height: 34px; }
 

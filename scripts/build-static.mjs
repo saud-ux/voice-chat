@@ -17,9 +17,10 @@ const TYPES = {
   '.txt': 'text/plain; charset=utf-8',
   '.wasm': 'application/wasm',
   '.png': 'image/png',
+  '.mp4': 'video/mp4',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
-const BINARY = new Set(['.wasm', '.png']);
+const BINARY = new Set(['.wasm', '.png', '.mp4']);
 
 // Third-party files served from /vendor/ (MIT, see their LICENSE files).
 const NS = join(ROOT, 'node_modules/@sapphi-red/web-noise-suppressor');

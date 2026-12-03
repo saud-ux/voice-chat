@@ -21,6 +21,29 @@
 <link rel="stylesheet" href="/css/cards.css">
 </head>
 <body>
+<!-- The intro: plays every time the site opens. Tap to skip. -->
+<div id="intro" class="intro"><video src="/intro.mp4" muted autoplay playsinline preload="auto" disablepictureinpicture></video></div>
+<script>
+(() => {
+  const el = document.getElementById('intro');
+  const video = el.querySelector('video');
+  let done = false;
+  const end = () => {
+    if (done) return;
+    done = true;
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 450);
+  };
+  // Automated test browsers skip it unless they ask for it.
+  if (navigator.webdriver && localStorage.getItem('majlis:intro') !== 'on') { done = true; el.remove(); return; }
+  video.addEventListener('ended', end);
+  video.addEventListener('error', end);
+  el.addEventListener('click', end);
+  setTimeout(end, 5000); // never keep anyone waiting if the video stalls
+  const p = video.play();
+  if (p) p.catch(end);
+})();
+</script>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
     <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
@@ -64,7 +87,7 @@
 <!-- No private link: the site is closed -->
 <div id="login" class="locked" hidden>
   <div class="locked-card">
-    <div class="locked-sticker">🔒</div>
+    <img class="locked-logo" src="/icons/logo-128.png" alt="" width="96" height="96">
     <h1>DISAUD</h1>
     <p id="lockedText">DISAUD خاص. تحتاج رابطك الخاص عشان تدخل.</p>
   </div>
@@ -81,7 +104,7 @@
   <!-- Rooms sidebar -->
   <aside class="panel side" aria-label="الغرف">
     <div class="brand">
-      <div class="logo"><svg><use href="#i-head"/></svg></div>
+      <img class="logo logo-img" src="/icons/logo-128.png" alt="" width="40" height="40">
       <h1>DISAUD</h1>
       <span id="netDot" class="net-dot" title="الاتصال"></span>
       <button type="button" id="adminBtn" class="icon-btn admin-btn" hidden aria-label="بطاقات الشلة" title="بطاقات الشلة"><svg><use href="#i-crown"/></svg></button>
