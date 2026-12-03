@@ -1796,8 +1796,11 @@ function openPopover(uid, anchor) {
   popUid = uid;
   const pop = $('popover');
   const card = S.cards.get(uid);
-  $('popCard').innerHTML = card ? cardHtml(card, 'sm') : '';
+  // Someone with a card: their full card, big in the middle of the screen. Without one: the small box by their name.
+  $('popCard').innerHTML = card ? cardHtml(card, 'lg') : '';
   pop.classList.toggle('has-card', Boolean(card));
+  pop.classList.toggle('center', Boolean(card));
+  $('popShade').hidden = !card;
   $('popAvatar').outerHTML = faceHtml(card || { name }, 'avatar avatar-32', colorFor(uid)).replace('<span ', '<span id="popAvatar" ');
   $('popName').textContent = name;
   $('popStatus').textContent = [m ? (m.room ? `في ${roomName(m.room)}` : 'متصل بدون روم') : 'مو موجود الحين'].filter(Boolean).join(' · ');
@@ -1818,6 +1821,7 @@ function openPopover(uid, anchor) {
   pop.hidden = false;
   replay(pop, 'm-flip');
   if (card?.effect) setTimeout(() => { if (popUid === uid) playFx($('popCard'), card.effect); }, 250);
+  if (card) { pop.style.left = pop.style.top = ''; (sameRoom ? $('popVol') : $('popDm')).focus(); return; }
   const r = anchor.getBoundingClientRect();
   const w = pop.offsetWidth;
   const h = pop.offsetHeight;
@@ -1830,6 +1834,7 @@ function openPopover(uid, anchor) {
 function closePopover() {
   popUid = null;
   $('popover').hidden = true;
+  $('popShade').hidden = true;
 }
 $('popVol').addEventListener('input', (e) => {
   if (!popUid) return;
