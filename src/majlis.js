@@ -404,8 +404,8 @@ export class Majlis extends DurableObject {
   // Rooms: fixed + temporary, with locks
   // ---------------------------------------------------------------------------
   async rooms() {
-    const [temp, locks] = await Promise.all([this.store.get('temprooms'), this.store.get('locks')]);
-    return [...ROOMS, ...(temp || []).map(({ id, name, icon, owner }) => ({ id, name, icon, temp: true, owner }))]
+    const [temp, locks, hidden] = await Promise.all([this.store.get('temprooms'), this.store.get('locks'), this.store.get('hiddenrooms')]);
+    return [...ROOMS.filter((r) => !hidden?.includes(r.id)), ...(temp || []).map(({ id, name, icon, owner, perm }) => (perm ? { id, name, icon } : { id, name, icon, temp: true, owner }))]
       .map((r) => (locks?.[r.id] ? { ...r, locked: true, lockedBy: locks[r.id].by } : r));
   }
 
@@ -433,6 +433,7 @@ export class Majlis extends DurableObject {
       const now = Date.now();
       let changed = false;
       for (const r of temp) {
+        if (r.perm) continue;
         if (occupied.has(r.id)) { if (r.emptySince) { delete r.emptySince; changed = true; } }
         else if (!r.emptySince) { r.emptySince = now; changed = true; }
       }
@@ -542,6 +543,7 @@ export class Majlis extends DurableObject {
       }
       case 'admin': await this.adminAction(a, m); break;
       case 'room-new': await this.newRoom(ws, a, m); break;
+      case 'room-del': await this.deleteRoom(a, m); break;
       case 'lock': await this.lock(a, m); break;
       case 'watch': await this.watch(a, m); break;
     }
@@ -586,16 +588,48 @@ export class Majlis extends DurableObject {
     const name = cleanName(m.name);
     if (!name) return;
     const temp = (await this.store.get('temprooms')) || [];
-    if (temp.length >= MAX_TEMP_ROOMS) {
+    // the owner's rooms stay until the owner deletes them; everyone else's are temporary
+    if (!a.admin && temp.filter((r) => !r.perm).length >= MAX_TEMP_ROOMS) {
       this.send(ws, { t: 'notice', code: 'too_many_rooms' });
       return;
     }
-    const room = { id: `t-${crypto.randomUUID().slice(0, 8)}`, name, icon: 'hash', owner: a.id, emptySince: Date.now() + NEW_ROOM_HEADSTART };
+    if (temp.length >= 30) return;
+    const room = a.admin
+      ? { id: `p-${crypto.randomUUID().slice(0, 8)}`, name, icon: 'hash', owner: a.id, perm: true }
+      : { id: `t-${crypto.randomUUID().slice(0, 8)}`, name, icon: 'hash', owner: a.id, emptySince: Date.now() + NEW_ROOM_HEADSTART };
     temp.push(room);
     await this.store.put('temprooms', temp);
     await this.broadcastRooms();
     this.send(ws, { t: 'room-created', room: room.id });
-    await this.ensureAlarm(room.emptySince + this.graceMs);
+    if (!room.perm) await this.ensureAlarm(room.emptySince + this.graceMs);
+  }
+
+  // Only the site owner deletes rooms, the fixed ones included. Whoever is inside is sent out.
+  async deleteRoom(a, m) {
+    if (!a.admin || typeof m.room !== 'string') return;
+    const id = m.room;
+    if (!(await this.rooms()).some((r) => r.id === id)) return;
+    if (ROOMS.some((r) => r.id === id)) {
+      const hidden = (await this.store.get('hiddenrooms')) || [];
+      hidden.push(id);
+      await this.store.put('hiddenrooms', hidden);
+    } else {
+      const temp = (await this.store.get('temprooms')) || [];
+      await this.store.put('temprooms', temp.filter((r) => r.id !== id));
+    }
+    for (const ws of this.ctx.getWebSockets()) {
+      const x = ws.deserializeAttachment();
+      if (!x || x.gone || x.room !== id) continue;
+      Object.assign(x, { room: null, sessionId: null, mic: null, screen: null, cam: null });
+      ws.serializeAttachment(x);
+      this.send(ws, { t: 'join-denied', room: id, reason: 'gone' });
+    }
+    const list = (await this.store.get(`chat:${id}`)) || [];
+    for (const msg of list) for (const f of filesOf(msg)) await this.deleteImage(f);
+    await this.store.delete([`chat:${id}`, `watch:${id}`]);
+    this.broadcastMembers();
+    await this.broadcastRooms();
+    await this.tidyRooms();
   }
 
   async lock(a, m) {

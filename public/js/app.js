@@ -316,7 +316,7 @@ function onServer(m) {
     case 'mention': showMention(m); break;
     case 'kicked':
       if (S.room === m.room || S.joining) leaveRoom({ silent: true });
-      toast(`${m.by} طلّعك من الغرفة`, { error: true, ms: 5000 });
+      toast(`${m.by} طلّعك من الروم`, { error: true, ms: 5000 });
       break;
     case 'move':
       toast(`${m.by} نقلك إلى ${roomName(m.room)}`);
@@ -324,13 +324,13 @@ function onServer(m) {
       break;
     case 'join-denied':
       if (S.room === m.room) leaveRoom({ silent: true });
-      toast(m.reason === 'locked' ? 'الغرفة مقفولة.' : m.reason === 'kicked' ? 'طلّعوك من هذي الغرفة. تقدر ترجع بعد دقيقتين.' : 'الغرفة انحذفت.', { error: true });
+      toast(m.reason === 'locked' ? 'الروم مقفول.' : m.reason === 'kicked' ? 'طلّعوك من هذا الروم. تقدر ترجع بعد دقيقتين.' : 'الروم انحذف.', { error: true });
       break;
     case 'room-created':
       joinRoom(m.room);
       break;
     case 'notice':
-      if (m.code === 'too_many_rooms') toast('فيه غرف مؤقتة كثير. ادخلوا وحدة منها أو انتظروا تنحذف.', { error: true });
+      if (m.code === 'too_many_rooms') toast('فيه رومات مؤقتة كثير. ادخلوا واحد منها أو انتظروا تنحذف.', { error: true });
       if (m.code === 'queue_full') toast('قائمة الفيديوهات مليانة (٢٥).', { error: true });
       break;
     case 'auth':
@@ -418,7 +418,7 @@ async function joinRoom(roomId, { moved = false } = {}) {
   const room = roomById(roomId);
   if (!room) return;
   if (room.locked && !S.admin && !moved) {
-    toast(`الغرفة مقفولة${room.lockedBy ? ` (قفلها ${room.lockedBy})` : ''}.`, { error: true });
+    toast(`الروم مقفول${room.lockedBy ? ` (قفلها ${room.lockedBy})` : ''}.`, { error: true });
     return;
   }
   audio.ensure();
@@ -482,7 +482,7 @@ async function joinRoom(roomId, { moved = false } = {}) {
       ? 'سيرفر الصوت مو مجهّز للحين.'
       : err.network
         ? 'ما قدرنا نوصل لسيرفر الصوت. ممكن الشبكة حاجبة المكالمات، جرّب شبكة ثانية.'
-        : 'ما قدرنا نوصلك للغرفة. جرّب مرة ثانية.';
+        : 'ما قدرنا نوصلك للروم. جرّب مرة ثانية.';
     toast(msg, { error: true, ms: 5000 });
     await leaveRoom({ silent: true });
   } finally {
@@ -977,12 +977,12 @@ function renderStage() {
     const stack = (list, size, max) => `<span class="stack">${list.slice(0, max).map((m) => avatar(m, size)).join('')}${list.length > max ? `<span class="avatar avatar-${size} more">+${num(list.length - max)}</span>` : ''}</span>`;
     // On phones the list reads like Discord's channel list: each room, then who's in it (see .lr-people in app.css).
     const people = (ms) => (ms.length ? `<span class="lr-people">${ms.map((m) => `<span class="lr-p${S.speaking.has(m.id) ? ' speaking' : ''}" data-speak="${esc(m.id)}">${avatar(m, 24)}<span class="lr-pn">${esc(m.name)}</span>${crown(m)}${memberStatusIcons(m)}</span>`).join('')}</span>` : '');
-    lobby.innerHTML = `<div class="lobby-list"><p class="lr-sec">الغرف الصوتية</p>${S.rooms
+    lobby.innerHTML = `<div class="lobby-list"><p class="lr-sec">الرومات الصوتية</p>${S.rooms
         .map((r) => {
           const ms = membersIn(r.id);
           const who = ms.length
             ? ms.length <= 2 ? ms.map((m) => esc(m.name)).join(' و') : `${esc(ms[0].name)}، ${esc(ms[1].name)} و${num(ms.length - 2)} غيرهم`
-            : 'فاضية';
+            : 'فاضي';
           return `<button type="button" class="lobby-room${ms.length ? ' busy' : ''}${r.locked ? ' locked' : ''}" data-room="${r.id}">
             <span class="lr-icon">${icon(r.icon || 'hash')}</span>
             <span class="lr-main">
@@ -991,12 +991,13 @@ function renderStage() {
             </span>
             ${ms.length ? stack(ms, 28, 3) : ''}
             ${ms.length ? `<span class="lr-n">${num(ms.length)}</span>` : ''}
-            <span class="lr-go">${r.locked ? 'مقفولة' : 'ادخل'}</span>
+            <span class="lr-go">${r.locked ? 'مقفول' : 'ادخل'}</span>
+            ${S.admin ? `<span class="lr-del" role="button" tabindex="0" data-del-room="${r.id}" title="احذف الروم" aria-label="احذف ${esc(r.name)}">${icon('trash')}</span>` : ''}
             ${people(ms)}
           </button>`;
         })
         .join('')}
-        <button type="button" class="lobby-new" data-new-room>${icon('plus')}<span>غرفة جديدة</span></button>
+        <button type="button" class="lobby-new" data-new-room>${icon('plus')}<span>روم جديد</span></button>
       </div>`;
     return;
   }
@@ -1010,8 +1011,9 @@ function renderStage() {
     quality = `<span class="pill push${S.rtt >= 250 ? ' warn' : ''}" title="${S.rtt}ms">${label}</span>`;
   }
   head.innerHTML = `<h2>${icon(room?.icon || 'pad')}<span>${esc(room?.name || '')}</span></h2>
-    <span class="pill">${num(ms.length)} متصلين</span>${room?.locked ? `<span class="pill warn">${icon('lock')}مقفولة</span>` : ''}${quality}
-    ${canManage(room) ? `<button type="button" class="icon-btn" data-lock="${room.locked ? 'off' : 'on'}" title="${room.locked ? 'افتح الغرفة' : 'اقفل الغرفة: محد يدخل غير اللي فيها'}" aria-label="${room.locked ? 'افتح الغرفة' : 'اقفل الغرفة'}">${icon(room.locked ? 'unlock' : 'lock')}</button>` : ''}`;
+    <span class="pill">${num(ms.length)} متصلين</span>${room?.locked ? `<span class="pill warn">${icon('lock')}مقفول</span>` : ''}${quality}
+    ${canManage(room) ? `<button type="button" class="icon-btn" data-lock="${room.locked ? 'off' : 'on'}" title="${room.locked ? 'افتح الروم' : 'اقفل الروم: محد يدخل غير اللي فيها'}" aria-label="${room.locked ? 'افتح الروم' : 'اقفل الروم'}">${icon(room.locked ? 'unlock' : 'lock')}</button>` : ''}
+    ${S.admin && room ? `<button type="button" class="icon-btn danger" data-del-room="${room.id}" title="احذف الروم" aria-label="احذف الروم">${icon('trash')}</button>` : ''}`;
 
   // Me first, then everyone else.
   const ordered = [...ms].sort((a, b) => (a.id === S.me.id ? -1 : b.id === S.me.id ? 1 : 0));
@@ -1248,15 +1250,15 @@ function renderChat({ keepScroll = false } = {}) {
   const peer = dmPeer(S.conv);
   $('chatTitle').textContent = peer
     ? `خاص مع ${personName(peer)}`
-    : S.room ? roomById(S.room)?.name ?? 'دردشة الغرفة' : 'دردشة الغرفة';
+    : S.room ? roomById(S.room)?.name ?? 'سوالف' : 'سوالف';
   const ok = canWrite();
   input.disabled = !ok;
   $('imgInput').disabled = !ok;
   $('attachBtn').classList.toggle('disabled', !ok);
   $('voiceBtn').disabled = !ok;
-  input.placeholder = peer ? `اكتب لـ ${personName(peer)}…` : S.room ? 'اكتب رسالة… (@ عشان تمنشن أحد)' : 'ادخل غرفة عشان تكتب';
+  input.placeholder = peer ? `اكتب لـ ${personName(peer)}…` : S.room ? 'اكتب رسالة… (@ عشان تمنشن أحد)' : 'ادخل روم عشان تكتب';
   if (!peer && !S.room) {
-    box.innerHTML = '<p class="chat-empty">ادخل غرفة عشان تشوف دردشتها وتكتب فيها.</p>';
+    box.innerHTML = '<p class="chat-empty">ادخل روم عشان تشوف سوالفه وتسولف معهم.</p>';
   } else if (peer && !S.chats.has(S.conv)) {
     box.innerHTML = '<p class="chat-empty">يحمّل المحادثة…</p>';
   } else if (!S.chat.length) {
@@ -1380,7 +1382,7 @@ function renderConvs() {
   const dms = [...S.dms].sort((a, b) => b[1].ts - a[1].ts);
   const badge = (n) => (n ? `<i class="badge">${num(n)}</i>` : '');
   $('convs').innerHTML = [
-    `<button type="button" class="conv${S.conv === 'room' ? ' on' : ''}" data-conv="room">${icon('hash')}<span>${S.room ? esc(roomName(S.room)) : 'الغرفة'}</span>${badge(S.roomUnread)}</button>`,
+    `<button type="button" class="conv${S.conv === 'room' ? ' on' : ''}" data-conv="room">${icon('hash')}<span>${S.room ? esc(roomName(S.room)) : 'الروم'}</span>${badge(S.roomUnread)}</button>`,
     ...dms.map(([peer, d]) => `<button type="button" class="conv${S.conv === `dm:${peer}` ? ' on' : ''}" data-conv="dm:${esc(peer)}" title="خاص مع ${esc(d.name)}">${avatar({ id: peer, name: d.name }, 20)}<span>${esc(d.name)}</span>${badge(d.unread)}</button>`),
     `<button type="button" class="conv conv-new" data-dm-new title="ابدأ رسالة خاصة">${icon('plus')}<span>خاص</span></button>`,
   ].join('');
@@ -1430,7 +1432,7 @@ function showMention(m) {
   const el = toast('', { ms: 10000 });
   el.classList.add('action');
   el.innerHTML = `<span><b>${esc(m.msg.name)}</b> منشنك في ${esc(m.roomName || roomName(m.room))}: ${esc(snippet(m.msg).slice(0, 80))}</span>
-    <button type="button" class="btn btn-accent">روح للغرفة</button>`;
+    <button type="button" class="btn btn-accent">روح للروم</button>`;
   el.querySelector('button').addEventListener('click', () => { el.remove(); joinRoom(m.room); });
 }
 
@@ -1797,7 +1799,7 @@ function openPopover(uid, anchor) {
   pop.classList.toggle('has-card', Boolean(card));
   $('popAvatar').outerHTML = faceHtml(card || { name }, 'avatar avatar-32', colorFor(uid)).replace('<span ', '<span id="popAvatar" ');
   $('popName').textContent = name;
-  $('popStatus').textContent = [m ? (m.room ? `في ${roomName(m.room)}` : 'متصل بدون غرفة') : 'مو موجود الحين'].filter(Boolean).join(' · ');
+  $('popStatus').textContent = [m ? (m.room ? `في ${roomName(m.room)}` : 'متصل بدون روم') : 'مو موجود الحين'].filter(Boolean).join(' · ');
   const sameRoom = Boolean(m && S.room && m.room === S.room);
   $('popVolBox').hidden = !sameRoom;
   const vol = Math.round((S.volumes[uid] ?? 1) * 100);
@@ -1809,7 +1811,7 @@ function openPopover(uid, anchor) {
   if (admin) {
     $('popFmute').textContent = m.fmute ? 'رجّع له المايك' : 'اكتم مايكه عند الكل';
     $('popKick').hidden = !m.room;
-    $('popMove').innerHTML = '<option value="">اختر غرفة…</option>'
+    $('popMove').innerHTML = '<option value="">اختر روم…</option>'
       + S.rooms.filter((r) => r.id !== m.room).map((r) => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('');
   }
   pop.hidden = false;
@@ -1859,7 +1861,7 @@ $('popFmute').addEventListener('click', () => {
 });
 $('popKick').addEventListener('click', () => {
   const m = S.members.find((x) => x.id === popUid);
-  if (!m || !confirm(`تطلّع ${m.name} من الغرفة؟ ما يقدر يرجع لها دقيقتين.`)) return;
+  if (!m || !confirm(`تطلّع ${m.name} من الروم؟ ما يقدر يرجع له دقيقتين.`)) return;
   send({ t: 'admin', op: 'kick', uid: m.id });
   closePopover();
 });
@@ -2030,6 +2032,16 @@ $('meCardDlg').addEventListener('click', (e) => { if (e.target === $('meCardDlg'
 // ---------------------------------------------------------------------------
 // Events
 // ---------------------------------------------------------------------------
+// Deleting a room (owner only). Capture phase, so the room row under it doesn't also join.
+function deleteRoomAsk(el, e) {
+  e.preventDefault();
+  e.stopPropagation();
+  const r = roomById(el.dataset.delRoom);
+  if (r && confirm(`تحذف روم «${r.name}»؟ تنحذف سوالفه، واللي فيه يطلعون.`)) send({ t: 'room-del', room: r.id });
+}
+document.addEventListener('click', (e) => { const el = e.target.closest('[data-del-room]'); if (el) deleteRoomAsk(el, e); }, true);
+document.addEventListener('keydown', (e) => { const el = e.target.closest?.('[data-del-room]'); if (el && (e.key === 'Enter' || e.key === ' ')) deleteRoomAsk(el, e); }, true);
+
 document.addEventListener('click', (e) => {
   const closer = e.target.closest('dialog [data-close]');
   if (closer) { closer.closest('dialog').close(); return; }
@@ -2213,6 +2225,7 @@ $('lightbox').addEventListener('click', () => $('lightbox').close());
 // New temporary room
 $('newRoomBtn').addEventListener('click', () => {
   $('roomName').value = '';
+  $('newRoomHint').textContent = S.admin ? 'رومك يبقى دايم لين تحذفه أنت.' : 'روم مؤقت ينحذف لحاله بعد ما يفضى بدقيقة.';
   $('roomDlg').showModal();
   $('roomName').focus();
 });

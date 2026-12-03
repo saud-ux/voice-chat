@@ -13,7 +13,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="DISAUD">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
-<meta name="description" content="غرف صوتية للشلة: سوالف ولعب ومشاركة شاشة">
+<meta name="description" content="رومات صوتية للشلة: سوالف ولعب ومشاركة شاشة">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lalezar&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Readex+Pro:wght@400;500;600;700&family=Tajawal:wght@400;500;700;800&family=Pixelify+Sans:wght@600&family=Silkscreen&family=Press+Start+2P&family=Grenze+Gotisch:wght@700&family=UnifrakturCook:wght@700&family=Pirata+One&family=Rakkas&family=Marhey:wght@600&family=Aref+Ruqaa:wght@700&display=swap">
@@ -104,16 +104,16 @@
 
 <div id="app" class="app" hidden data-tab="call">
   <!-- Rooms sidebar -->
-  <aside class="panel side" aria-label="الغرف">
+  <aside class="panel side" aria-label="الرومات">
     <div class="brand">
       <img class="logo logo-img" src="/icons/logo-128.png" alt="" width="40" height="40">
       <h1>DISAUD</h1>
       <span id="netDot" class="net-dot" title="الاتصال"></span>
       <button type="button" id="adminBtn" class="icon-btn admin-btn" hidden aria-label="بطاقات الشلة" title="بطاقات الشلة"><svg><use href="#i-crown"/></svg></button>
     </div>
-    <div class="section-label">الغرف الصوتية</div>
+    <div class="section-label">الرومات الصوتية</div>
     <nav id="rooms" class="rooms"></nav>
-    <button type="button" id="newRoomBtn" class="new-room"><svg><use href="#i-plus"/></svg><span>غرفة جديدة</span></button>
+    <button type="button" id="newRoomBtn" class="new-room"><svg><use href="#i-plus"/></svg><span>روم جديد</span></button>
     <div class="me">
       <div id="meAvatar" class="avatar avatar-40"></div>
       <div class="me-info">
@@ -146,8 +146,8 @@
   </main>
 
   <!-- Room chat -->
-  <aside class="panel chat" aria-label="دردشة الغرفة">
-    <h2 class="chat-head"><svg><use href="#i-chat"/></svg><span id="chatTitle">دردشة الغرفة</span></h2>
+  <aside class="panel chat" aria-label="سوالف">
+    <h2 class="chat-head"><svg><use href="#i-chat"/></svg><span id="chatTitle">سوالف</span></h2>
     <div class="convs" id="convs" aria-label="المحادثات"></div>
     <div id="msgs" class="msgs" aria-live="polite"></div>
     <div id="typing" class="typing" aria-live="polite"></div>
@@ -178,9 +178,9 @@
 
   <!-- Phone tabs -->
   <nav class="tabs" aria-label="الأقسام">
-    <button type="button" data-tab="rooms"><svg><use href="#i-users"/></svg><span>الغرف</span></button>
+    <button type="button" data-tab="rooms"><svg><use href="#i-users"/></svg><span>الرومات</span></button>
     <button type="button" data-tab="call"><svg><use href="#i-head"/></svg><span>المكالمة</span></button>
-    <button type="button" data-tab="chat"><svg><use href="#i-chat"/></svg><span>الدردشة</span><i id="unread" class="badge" hidden></i></button>
+    <button type="button" data-tab="chat"><svg><use href="#i-chat"/></svg><span>سوالف</span><i id="unread" class="badge" hidden></i></button>
   </nav>
 </div>
 
@@ -197,7 +197,7 @@
   <div id="popAdmin" class="pop-admin" hidden>
     <div class="label"><svg><use href="#i-crown"/></svg> صلاحياتك</div>
     <button type="button" id="popFmute" class="btn btn-wide"></button>
-    <button type="button" id="popKick" class="btn btn-wide btn-danger-soft">طلّعه من الغرفة</button>
+    <button type="button" id="popKick" class="btn btn-wide btn-danger-soft">طلّعه من الروم</button>
     <label for="popMove" class="label">انقله إلى</label>
     <select id="popMove" class="input"></select>
   </div>
@@ -238,13 +238,13 @@
 <dialog id="roomDlg" class="panel dialog">
   <form method="dialog" id="roomForm">
     <div class="dialog-head">
-      <h2>غرفة جديدة</h2>
+      <h2>روم جديد</h2>
       <button type="button" class="icon-btn" data-close aria-label="إغلاق"><svg><use href="#i-x"/></svg></button>
     </div>
-    <p class="hint">غرفة مؤقتة تنحذف لحالها بعد ما تفضى بدقيقة.</p>
-    <label for="roomName" class="label">اسم الغرفة</label>
+    <p class="hint" id="newRoomHint">روم مؤقت ينحذف لحاله بعد ما يفضى بدقيقة.</p>
+    <label for="roomName" class="label">اسم الروم</label>
     <input id="roomName" class="input" maxlength="24" autocomplete="off" required placeholder="مثلاً: بطولة فيفا">
-    <button type="submit" class="btn btn-accent btn-wide">سوّ الغرفة وادخلها</button>
+    <button type="submit" class="btn btn-accent btn-wide">سوّ الروم وادخله</button>
   </form>
 </dialog>
 
@@ -265,7 +265,7 @@
       <h2>شاهدوا يوتيوب مع بعض</h2>
       <button type="button" class="icon-btn" data-close aria-label="إغلاق"><svg><use href="#i-x"/></svg></button>
     </div>
-    <p class="hint">الصق رابط الفيديو، ويشتغل عند كل اللي بالغرفة بنفس اللحظة. أي أحد يقدر يوقفه أو يقدّمه. إذا فيه فيديو شغال ينضاف للقائمة ويشتغل بعده.</p>
+    <p class="hint">الصق رابط الفيديو، ويشتغل عند كل اللي بالروم بنفس اللحظة. أي أحد يقدر يوقفه أو يقدّمه. إذا فيه فيديو شغال ينضاف للقائمة ويشتغل بعده.</p>
     <label for="watchUrl" class="label">رابط يوتيوب</label>
     <input id="watchUrl" class="input" autocomplete="off" required placeholder="https://youtu.be/…" dir="ltr">
     <button type="submit" class="btn btn-accent btn-wide" id="watchSubmit">شغّله للكل</button>

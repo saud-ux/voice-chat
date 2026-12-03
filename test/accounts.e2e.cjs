@@ -75,11 +75,11 @@ async function picture(page, kind) {
   await s.fill('#fRole', 'يقول «دقيقة» ويجي بعد ساعة');
   await s.fill('#fQuote', '«دقيقة وجاي»');
   for (const g of ['روكيت ليق', 'ماينكرافت']) { await s.fill('#fGameNew', g); await s.press('#fGameNew', 'Enter'); }
-  for (const [n, v] of [['سهر', 70], ['قهوة', 40], ['تأخير', 100]]) {
+  for (const [n, v] of [['😴 سهران', 0], ['☕ قهوجي', 3], ['⏰ متأخر', 1]]) {
     await s.click('#addStat');
     const i = await s.locator('[data-stat-name]').count() - 1;
     await s.fill(`[data-stat-name="${i}"]`, n);
-    await s.locator(`[data-stat-val="${i}"]`).fill(String(v));
+    await s.click(`[data-stat-color="${i}"][data-k="${v}"]`);
   }
   // photo
   let fc = s.waitForEvent('filechooser');

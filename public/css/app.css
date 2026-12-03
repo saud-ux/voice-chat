@@ -294,6 +294,10 @@ a:hover { color: var(--text); }
 .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; box-shadow: 0 0 0 0 var(--accent); animation: live-pulse 1.8s infinite; }
 @keyframes live-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent); } 70%, 100% { box-shadow: 0 0 0 7px transparent; } }
 .lr-go { flex: none; padding: 8px 16px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text); font-weight: 700; font-size: 14px; }
+.lr-del { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: var(--muted); }
+.lr-del svg { width: 18px; height: 18px; }
+.lr-del:hover, .lr-del:focus-visible { color: var(--danger-text); background: rgba(220, 38, 38, .15); }
+.icon-btn.danger:hover { color: var(--danger-text); }
 .lobby-room.busy .lr-go { background: var(--grad); color: var(--on-accent); }
 .lobby-room.locked .lr-go { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--border); }
 .lobby-new { justify-content: center; gap: 8px; color: var(--muted2); font-weight: 600; background: transparent; border-style: dashed; box-shadow: none; min-height: 58px; }

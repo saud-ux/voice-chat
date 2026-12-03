@@ -163,7 +163,7 @@ window.onYouTubeIframeAPIReady?.();
   await a.click('[data-lock="on"]');
   check(await waitFor(c, () => document.querySelector('.room[data-room="game1"] .room-lock')), 'others see game1 is locked');
   await c.click('.lobby-room[data-room="game1"]');
-  check(await toastHas(c, 'مقفولة'), 'C is told the room is locked');
+  check(await toastHas(c, 'الروم مقفول'), 'C is told the room is locked');
   await c.evaluate(() => window.__majlis.send({ t: 'join', room: 'game1' }));
   await sleep(500);
   check(await c.evaluate(() => !window.__majlis.S.members.find((m) => m.id === window.__majlis.S.me.id).room), 'server refuses C even if C tries directly');
