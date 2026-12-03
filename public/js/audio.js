@@ -2,6 +2,10 @@
 // volume (0–200%, also on iPhone where <audio>.volume is ignored), measures
 // who is speaking, and makes the small join/leave/mute sounds.
 
+// The site's sounds (public/sounds/*.mp3). Older names map onto them.
+const SOUNDS = ['join', 'leave', 'disconnect', 'mute', 'unmute', 'deafen', 'undeafen', 'notification'];
+const ALIAS = { message: 'notification' };
+
 export class AudioEngine {
   constructor() {
     this.ctx = null;
@@ -28,6 +32,7 @@ export class AudioEngine {
       this.limiter.release.value = 0.1;
       this.master.connect(this.limiter);
       this.limiter.connect(this.ctx.destination);
+      this.loadSounds();
     }
     if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
   }
@@ -105,12 +110,37 @@ export class AudioEngine {
   }
 
   /** Short UI sounds. kind: join | leave | mute | unmute | message */
+  loadSounds() {
+    this.sounds = new Map();
+    for (const name of SOUNDS) {
+      fetch(`/sounds/${name}.mp3`)
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status))))
+        .then((b) => new Promise((ok, fail) => this.ctx.decodeAudioData(b, ok, fail)))
+        .then((buf) => this.sounds.set(name, buf))
+        .catch(() => {}); // the beeps below stand in
+    }
+  }
+
   beep(kind) {
     if (!this.ctx || this.deaf) return;
+    const buf = this.sounds?.get(ALIAS[kind] || kind);
+    if (buf) {
+      const src = this.ctx.createBufferSource();
+      const g = this.ctx.createGain();
+      g.gain.value = 0.45;
+      src.buffer = buf;
+      src.connect(g);
+      g.connect(this.ctx.destination);
+      src.start();
+      return;
+    }
     const notes = {
       join: [[523, 0], [784, 0.09]],
       leave: [[659, 0], [440, 0.09]],
       mute: [[392, 0]],
+      deafen: [[392, 0], [330, 0.09]],
+      undeafen: [[440, 0], [587, 0.09]],
+      disconnect: [[523, 0], [392, 0.09]],
       unmute: [[587, 0]],
       message: [[880, 0]],
     }[kind];

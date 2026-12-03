@@ -519,7 +519,7 @@ async function leaveRoom({ silent = false } = {}) {
   S.typing.clear();
   if (S.conv === 'room') clearReply();
   watch.close();
-  if (!silent && wasIn) audio.beep('leave');
+  if (!silent && wasIn) audio.beep('disconnect');
   render();
   renderChat();
   renderConvs();
@@ -691,10 +691,10 @@ function toggleMute() {
 function toggleDeaf() {
   audio.ensure();
   S.deaf = !S.deaf;
-  if (S.deaf) audio.beep('mute');
+  if (S.deaf) audio.beep('deafen');
   audio.setDeaf(S.deaf);
   watch.setDeaf(S.deaf);
-  if (!S.deaf) audio.beep('unmute');
+  if (!S.deaf) audio.beep('undeafen');
   applyMicGate();
   send({ t: 'state', muted: S.muted || S.deaf, deaf: S.deaf });
   render();
