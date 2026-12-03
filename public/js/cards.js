@@ -52,7 +52,7 @@ export function showReveal(card, onDone) {
 // ---------------------------------------------------------------------------
 const SHAPES = {
   photo: { title: 'صورة البروفايل', box: [300, 300], out: [512, 512], round: true },
-  banner: { title: 'البنر', box: [360, 160], out: [1200, 533], round: false },
+  banner: { title: 'البنر', box: [360, 212], out: [1200, 706], round: false },
 };
 
 const loadImage = (file) => new Promise((resolve, reject) => {

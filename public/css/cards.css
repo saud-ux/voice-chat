@@ -12,7 +12,7 @@
 }
 /* Top: the banner, full width and tall, with only the small tag on it. */
 .pct {
-  position: relative; height: 195px; border-bottom: 3px solid var(--ink);
+  position: relative; height: 260px; border-bottom: 3px solid var(--ink);
   background-color: var(--c);
   background-image: radial-gradient(#ffffff38 2px, transparent 2.5px); background-size: 16px 16px;
 }
@@ -55,7 +55,7 @@
 .pc .pc-sb s { height: 13px; border: 2.5px solid var(--ink); border-radius: 99px; background: #fff; overflow: hidden; text-decoration: none; display: block; }
 .pc .pc-sb u { display: block; height: 100%; background: var(--c); }
 .pc-sm { border-width: 2.5px; border-radius: 18px; box-shadow: 4px 4px 0 var(--cs); }
-.pc-sm .pct { height: 120px; }
+.pc-sm .pct { height: 165px; }
 .pc-sm .pc-tag { top: 8px; left: 8px; font-size: 10.5px; padding: 1px 9px; }
 .pc-sm .pc-id { margin-top: -36px; padding: 0 12px; gap: 10px; }
 .pc-sm .pc-who b { font-size: 26px; }
@@ -265,7 +265,7 @@
   .adm-srow { grid-template-columns: 110px minmax(0, 1fr) 40px 22px; }
 }
 @media (max-width: 480px) {
-  .pc-lg .pct { height: 150px; }
+  .pc-lg .pct { height: 210px; }
   .pc-lg .pc-av { width: 90px; height: 90px; font-size: 40px; }
   .pc-lg .pc-id { margin-top: -50px; }
   .pc-lg .pc-who b { font-size: 32px; }
