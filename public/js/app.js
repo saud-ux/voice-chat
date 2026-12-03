@@ -957,7 +957,9 @@ function renderStage() {
     camEls.forEach((c) => { c.video.srcObject = null; });
     camEls.clear();
     const stack = (list, size, max) => `<span class="stack">${list.slice(0, max).map((m) => avatar(m, size)).join('')}${list.length > max ? `<span class="avatar avatar-${size} more">+${num(list.length - max)}</span>` : ''}</span>`;
-    lobby.innerHTML = `<div class="lobby-list">${S.rooms
+    // On phones the list reads like Discord's channel list: each room, then who's in it (see .lr-people in app.css).
+    const people = (ms) => (ms.length ? `<span class="lr-people">${ms.map((m) => `<span class="lr-p${S.speaking.has(m.id) ? ' speaking' : ''}" data-speak="${esc(m.id)}">${avatar(m, 24)}<span class="lr-pn">${esc(m.name)}</span>${crown(m)}${memberStatusIcons(m)}</span>`).join('')}</span>` : '');
+    lobby.innerHTML = `<div class="lobby-list"><p class="lr-sec">الغرف الصوتية</p>${S.rooms
         .map((r) => {
           const ms = membersIn(r.id);
           const who = ms.length
@@ -970,7 +972,9 @@ function renderStage() {
               <small>${ms.length ? '<i class="live-dot"></i>' : ''}${who}</small>
             </span>
             ${ms.length ? stack(ms, 28, 3) : ''}
+            ${ms.length ? `<span class="lr-n">${num(ms.length)}</span>` : ''}
             <span class="lr-go">${r.locked ? 'مقفولة' : 'ادخل'}</span>
+            ${people(ms)}
           </button>`;
         })
         .join('')}
