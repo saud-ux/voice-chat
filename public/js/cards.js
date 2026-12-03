@@ -23,9 +23,11 @@ export function cardHtml(c, size = 'lg') {
   const games = (c.games || []).map((g) => `<span>${esc(g)}</span>`).join('');
   const stats = (c.stats || []).map(([n, v]) => `<div class="pc-sb"><span>${esc(n)}</span><s><u style="width:${Number(v) || 0}%"></u></s><b>${num(Number(v) || 0)}٪</b></div>`).join('');
   return `<div class="pc pc-${size} cf-${esc(c.cardFrame || 'classic')} af-${esc(c.photoFrame || 'classic')}" style="--c:${esc(color)}">
-    <div class="pct${c.banner ? ' bn' : ''}"${banner}>${tagOf(c) ? `<small class="pc-tag">${esc(tagOf(c))}</small>` : ''}</div>
-    <div class="pc-id">${faceHtml(c, 'pc-av')}
-      <div class="pc-who"><b>${esc(c.name)}</b>${c.nick ? `<span class="nick">${esc(c.nick)}</span>` : ''}</div>
+    <div class="pc-top${c.banner ? ' bn' : ''}"${banner}>
+      <div class="pct">${tagOf(c) ? `<small class="pc-tag">${esc(tagOf(c))}</small>` : ''}</div>
+      <div class="pc-id">${faceHtml(c, 'pc-av')}
+        <div class="pc-who"><b>${esc(c.name)}</b>${c.nick ? `<span class="nick">${esc(c.nick)}</span>` : ''}</div>
+      </div>
     </div>
     ${c.role || c.quote || games || stats ? `<div class="pcb">
       ${c.quote ? `<p class="pc-quote">${esc(c.quote)}</p>` : ''}
@@ -52,7 +54,7 @@ export function showReveal(card, onDone) {
 // ---------------------------------------------------------------------------
 const SHAPES = {
   photo: { title: 'صورة البروفايل', box: [300, 300], out: [512, 512], round: true },
-  banner: { title: 'البنر', box: [360, 212], out: [1200, 706], round: false },
+  banner: { title: 'البنر', box: [360, 220], out: [1200, 733], round: false },
 };
 
 const loadImage = (file) => new Promise((resolve, reject) => {

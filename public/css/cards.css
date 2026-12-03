@@ -10,21 +10,22 @@
   background: #fff; color: var(--ink); border: 3px solid var(--cb); border-radius: 24px; box-shadow: 7px 7px 0 var(--cs);
   overflow: hidden; text-align: start; font-family: 'Readex Pro', sans-serif;
 }
-/* Top: the banner, full width and tall, with only the small tag on it. */
-.pct {
-  position: relative; height: 260px; border-bottom: 3px solid var(--ink);
+/* Top: the banner runs behind the photo and the name too; the white starts at the famous line. */
+.pc-top {
+  border-bottom: 3px solid var(--ink);
   background-color: var(--c);
   background-image: radial-gradient(#ffffff38 2px, transparent 2.5px); background-size: 16px 16px;
 }
-.pct.bn { background-size: cover; background-position: center; }
+.pc-top.bn { background-size: cover; background-position: center; }
+.pct { position: relative; height: 110px; }
 .pc-tag {
   position: absolute; top: 12px; left: 12px; background: var(--ink); color: #ffd54a; border-radius: 99px;
   padding: 2px 12px; font-size: 12px; font-weight: 700; max-width: calc(100% - 24px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 /* Photo half over the banner's edge, name beside it. */
-.pc-id { display: flex; align-items: flex-end; gap: 14px; padding: 0 20px; margin-top: -62px; position: relative; }
+.pc-id { display: flex; align-items: flex-end; gap: 14px; padding: 0 20px 6px; position: relative; }
 .pc-who { min-width: 0; padding-bottom: 6px; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
-.pc-who b { font: 400 40px/1.05 'Lalezar', sans-serif; overflow-wrap: anywhere; }
+.pc-who b { font: 400 40px/1.05 'Lalezar', sans-serif; overflow-wrap: anywhere; color: #fff; text-shadow: 2px 2px 0 var(--ink), 0 0 12px #0008; }
 .pc-av {
   width: 118px; height: 118px; border-radius: 50%; flex: none; display: grid; place-items: center;
   color: #fff; font: 400 54px 'Lalezar', sans-serif; background-size: cover; background-position: center;
@@ -55,9 +56,9 @@
 .pc .pc-sb s { height: 13px; border: 2.5px solid var(--ink); border-radius: 99px; background: #fff; overflow: hidden; text-decoration: none; display: block; }
 .pc .pc-sb u { display: block; height: 100%; background: var(--c); }
 .pc-sm { border-width: 2.5px; border-radius: 18px; box-shadow: 4px 4px 0 var(--cs); }
-.pc-sm .pct { height: 165px; }
+.pc-sm .pct { height: 70px; }
 .pc-sm .pc-tag { top: 8px; left: 8px; font-size: 10.5px; padding: 1px 9px; }
-.pc-sm .pc-id { margin-top: -36px; padding: 0 12px; gap: 10px; }
+.pc-sm .pc-id { padding: 0 12px 4px; gap: 10px; }
 .pc-sm .pc-who b { font-size: 26px; }
 .pc-sm .pc-av { width: 64px; height: 64px; font-size: 28px; margin: 6px; box-shadow: 0 0 0 4px var(--ring), 0 0 0 6px var(--edge), 2px 3px 0 6px var(--edge); }
 .pc-sm .nick { font-size: 13px; }
@@ -75,8 +76,8 @@
 .pc.cf-gold { --cb: #c99a06; --cs: #8a6200; }
 .pc.cf-color { --cb: var(--c); --cs: var(--c); }
 .pc.cf-none { border-color: transparent; box-shadow: none; }
-.pc.cf-none .pct { border-bottom: 0; }
-.pc.cf-gold .pct { border-bottom-color: #c99a06; }
+.pc.cf-none .pc-top { border-bottom: 0; }
+.pc.cf-gold .pc-top { border-bottom-color: #c99a06; }
 
 /* The person popover shows their card on top. */
 .popover.has-card { width: 320px; max-height: calc(100vh - 16px); overflow-y: auto; }
@@ -265,8 +266,7 @@
   .adm-srow { grid-template-columns: 110px minmax(0, 1fr) 40px 22px; }
 }
 @media (max-width: 480px) {
-  .pc-lg .pct { height: 210px; }
+  .pc-lg .pct { height: 90px; }
   .pc-lg .pc-av { width: 90px; height: 90px; font-size: 40px; }
-  .pc-lg .pc-id { margin-top: -50px; }
   .pc-lg .pc-who b { font-size: 32px; }
 }
