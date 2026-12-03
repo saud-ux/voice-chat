@@ -19,12 +19,8 @@ const IS_PHONE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 const IS_IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const STANDALONE = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
-// Opus bitrates (bits/second) for each quality level.
-const QUALITY = {
-  max: { mic: 128000, screenAudio: 256000 },
-  high: { mic: 64000, screenAudio: 128000 },
-  saver: { mic: 32000, screenAudio: 64000 },
-};
+// Opus bitrates (bits/second): always the highest quality.
+const QUALITY = { mic: 128000, screenAudio: 256000 };
 
 // Screen share presets. Each is sent in three sizes (full, half, quarter) so viewers
 // with weak internet automatically get a lighter copy instead of a frozen picture.
@@ -39,11 +35,11 @@ const IMG_MAX = 1_500_000;
 
 function loadSettings() {
   const saved = store.get('settings', {});
-  const s = { mode: 'open', pttKey: 'KeyV', pttLabel: 'V', micId: '', quality: 'max', headset: false, screen: 'smooth', notify: false, ...saved };
+  const s = { mode: 'open', pttKey: 'KeyV', pttLabel: 'V', micId: '', headset: false, screen: 'smooth', notify: false, ...saved };
+  delete s.quality; // older versions let people pick a lower voice quality
   // Older versions stored noise as true/false.
   if (typeof s.noise !== 'string') s.noise = s.noise === false ? 'off' : null;
   if (!s.noise) s.noise = !IS_PHONE && aiNoiseSupported() ? 'ai' : 'browser';
-  if (!QUALITY[s.quality]) s.quality = 'max';
   if (!SCREEN[s.screen]) s.screen = 'smooth';
   return s;
 }
@@ -267,7 +263,7 @@ function getMic() {
 }
 
 const micSendOptions = () => {
-  const bitrate = QUALITY[S.settings.quality].mic;
+  const bitrate = QUALITY.mic;
   return {
     encodings: [{ maxBitrate: bitrate, priority: 'high', networkPriority: 'high' }],
     opus: { bitrate },
@@ -588,7 +584,7 @@ async function startShare() {
   ];
   const items = [{ track: video, name: `screen-${tag}`, encodings }];
   if (sound) {
-    const bitrate = QUALITY[S.settings.quality].screenAudio;
+    const bitrate = QUALITY.screenAudio;
     try { sound.contentHint = 'music'; } catch {}
     items.push({
       track: sound,
@@ -1161,7 +1157,6 @@ function openSettings() {
     r.checked = r.value === S.settings.noise;
     if (r.value === 'ai') r.disabled = !aiNoiseSupported();
   });
-  document.querySelectorAll('input[name=quality]').forEach((r) => { r.checked = r.value === S.settings.quality; });
   document.querySelectorAll('input[name=screen]').forEach((r) => { r.checked = r.value === S.settings.screen; });
   $('setHeadset').checked = S.settings.headset;
   $('setNotify').checked = S.settings.notify;
@@ -1195,10 +1190,8 @@ $('settingsForm').addEventListener('submit', async (e) => {
   const name = $('setName').value.trim().slice(0, 24);
   if (!name) { e.preventDefault(); return; }
   const noise = document.querySelector('input[name=noise]:checked')?.value || S.settings.noise;
-  const quality = document.querySelector('input[name=quality]:checked')?.value || S.settings.quality;
   const headset = $('setHeadset').checked;
   const micChanged = $('setMic').value !== S.settings.micId || noise !== S.settings.noise || headset !== S.settings.headset;
-  const qualityChanged = quality !== S.settings.quality;
   if (name !== S.me.name) {
     S.me.name = name;
     store.set('name', name);
@@ -1206,7 +1199,6 @@ $('settingsForm').addEventListener('submit', async (e) => {
   }
   S.settings.micId = $('setMic').value;
   S.settings.noise = noise;
-  S.settings.quality = quality;
   S.settings.headset = headset;
   S.settings.screen = document.querySelector('input[name=screen]:checked')?.value || S.settings.screen;
   S.settings.pttKey = pendingKey.code;
@@ -1214,10 +1206,7 @@ $('settingsForm').addEventListener('submit', async (e) => {
   const mode = document.querySelector('input[name=mode]:checked')?.value || 'open';
   store.set('settings', S.settings);
   setMode(mode);
-  if (qualityChanged && S.room) {
-    // A new bitrate needs a fresh connection to the voice server; reconnect quietly.
-    recover('نطبّق جودة الصوت الجديدة…');
-  } else if (micChanged && S.room && S.micTx) {
+  if (micChanged && S.room && S.micTx) {
     await swapMic();
   }
   render();

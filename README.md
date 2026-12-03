@@ -16,8 +16,7 @@ https://majlis-saud.hollowzulfi.workers.dev
 
 ## Audio quality
 
-- Mic is sent as full-band 48 kHz Opus at up to 128 kbps (Chrome's default is 32), with in-band FEC and no DTX.
-  Settings offer قصوى 128k / عالية 64k / موفّرة 32k.
+- Mic is sent as full-band 48 kHz Opus at 128 kbps for everyone (Chrome's default is 32), with in-band FEC and no DTX.
 - Screen-share audio is stereo, up to 256 kbps.
 - Optional AI noise removal (RNNoise via `@sapphi-red/web-noise-suppressor`, MIT) with an 80 Hz low-cut,
   served from `/vendor/`. Measured: fan noise −51 dB, keyboard clicks −15 dB.
