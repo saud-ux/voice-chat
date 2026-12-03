@@ -296,7 +296,7 @@ export class Majlis extends DurableObject {
     if (!owner) {
       const id = cleanId(body.id) || crypto.randomUUID().replace(/-/g, '').slice(0, 24);
       owner = {
-        ...cleanCard({ name: cleanName(body.name) || 'سعود', nick: 'صاحب المجلس', emoji: '👑' }),
+        ...cleanCard({ name: cleanName(body.name) || 'سعود', nick: 'المشرف', emoji: '👑' }),
         id, token: newToken(), owner: true, created: Date.now(), seen: Date.now(), photo: null, banner: null,
       };
       accs[id] = { ...accs[id], ...owner };
@@ -864,7 +864,7 @@ export class Majlis extends DurableObject {
       if (sockets.length) {
         for (const s of sockets) this.send(s.ws, { t: 'mention', room: c.room, roomName: room?.name, msg });
       } else {
-        await this.pushTo(uid, { title: `${a.name} منشنك في ${room?.name ?? 'المجلس'}`, body: snippet(msg), room: c.room, tag: `mention-${msg.id}` });
+        await this.pushTo(uid, { title: `${a.name} منشنك في ${room?.name ?? 'DISAUD'}`, body: snippet(msg), room: c.room, tag: `mention-${msg.id}` });
       }
     }
   }
@@ -1070,7 +1070,7 @@ export class Majlis extends DurableObject {
     let jwk;
     try { jwk = JSON.parse(this.env.VAPID_PRIVATE_JWK); } catch { return; }
     try {
-      const status = await sendPush(rec.sub, JSON.stringify({ title: 'مجلس سعود', ...data }), jwk, PUSH_SUBJECT);
+      const status = await sendPush(rec.sub, JSON.stringify({ title: 'DISAUD', ...data }), jwk, PUSH_SUBJECT);
       if (status === 404 || status === 410) await this.store.delete(`push:${uid}`);
       else if (status >= 400) console.warn('push rejected', status);
     } catch (err) {

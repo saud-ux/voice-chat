@@ -13,7 +13,7 @@ export function faceHtml(card, cls, fallbackColor) {
 }
 
 // The small line above the name: the default, unless the card sets its own ('' hides it).
-export const defaultTag = (c) => (c.owner ? 'صاحب المجلس 👑' : 'عضو بمجلس سعود');
+export const defaultTag = (c) => (c.owner ? 'المشرف 👑' : 'عضو في DISAUD');
 const tagOf = (c) => (typeof c.tag === 'string' ? c.tag : defaultTag(c));
 
 // Backgrounds for the lower part of the card: [id, name, CSS background, dark (light text)].
@@ -456,7 +456,7 @@ export class CardEditor {
     $('admSave').onclick = () => this.save();
     $('admDelete').onclick = () => {
       const acc = this.accounts.find((a) => a.id === this.sel);
-      if (!acc || !this.ask(`تحذف حساب ${acc.name}؟ رابطه يوقف ويطلع من المجلس.`)) return;
+      if (!acc || !this.ask(`تحذف حساب ${acc.name}؟ رابطه يوقف ويطلع من الموقع.`)) return;
       this.dirty = false;
       this.send({ t: 'acct', op: 'delete', id: acc.id });
       this.sel = null;

@@ -206,13 +206,13 @@ function connect() {
       S.token = null;
       store.set('token', null);
       leaveRoom({ silent: true });
-      showLocked('الرابط هذا ما عاد يشتغل. اطلب من سعود رابط جديد.');
+      showLocked('الرابط هذا ما عاد يشتغل. اطلب رابط جديد.');
       return;
     }
     if (e.code === 4001) {
       S.replaced = true;
       leaveRoom({ silent: true });
-      toast('فتحت المجلس من جهاز أو تبويب ثاني. حدّث الصفحة عشان ترجع هنا.', { error: true, ms: 0 });
+      toast('فتحت الموقع من جهاز أو تبويب ثاني. حدّث الصفحة عشان ترجع هنا.', { error: true, ms: 0 });
       return;
     }
     const delay = Math.min(1000 * 2 ** wsRetry++, 10000);
@@ -332,7 +332,7 @@ function onServer(m) {
       if (m.code === 'queue_full') toast('قائمة الفيديوهات مليانة (٢٥).', { error: true });
       break;
     case 'auth':
-      if (m.ok && !S.admin) toast('هلا بصاحب المجلس 👑 عندك صلاحيات المشرف.');
+      if (m.ok && !S.admin) toast('هلا 👑 عندك صلاحيات المشرف.');
       if (!m.ok) { S.adminKey = null; store.set('adminKey', null); }
       S.admin = m.ok;
       render();
@@ -896,7 +896,7 @@ function renderMe() {
   $('meName').textContent = me.name;
 }
 
-const crown = (m) => (m.admin ? `<span class="crown" title="صاحب المجلس">${icon('crown')}</span>` : '');
+const crown = (m) => (m.admin ? `<span class="crown" title="المشرف">${icon('crown')}</span>` : '');
 const miniHtml = (m) => `<div class="mini${S.speaking.has(m.id) ? ' speaking' : ''}${m.id === S.me.id ? ' self' : ''}" data-speak="${esc(m.id)}" data-person="${esc(m.id)}" title="${esc(m.name)}">${avatar(m, 24)}
   <span class="who"><span class="who-name">${esc(m.name)}${crown(m)}</span></span>${memberStatusIcons(m)}</div>`;
 
@@ -912,7 +912,7 @@ function renderRooms() {
       </button>`;
     })
     .join('') + (idle.length
-    ? `<div class="idle"><div class="section-label">بالمجلس بدون غرفة · ${num(idle.length)}</div>${idle.map(miniHtml).join('')}</div>`
+    ? `<div class="idle"><div class="section-label">متصلين بدون غرفة · ${num(idle.length)}</div>${idle.map(miniHtml).join('')}</div>`
     : '');
 }
 
@@ -1126,7 +1126,7 @@ function renderBar() {
 function renderNet() {
   const dot = $('netDot');
   dot.className = `net-dot ${S.online ? 'ok' : 'bad'}`;
-  dot.title = S.online ? 'متصل بالمجلس' : 'يعيد الاتصال…';
+  dot.title = S.online ? 'متصل' : 'يعيد الاتصال…';
 }
 
 // Chat -----------------------------------------------------------------------
@@ -1355,7 +1355,7 @@ function renderDmPeople() {
       const where = m ? (m.room ? `في ${esc(roomName(m.room))}` : 'متصل') : 'مو موجود الحين';
       return `<button type="button" class="person" data-dm-peer="${esc(id)}">${avatar({ id, name }, 32)}<span class="who"><b>${esc(name)}</b><small class="${m ? 'on' : ''}">${where}</small></span></button>`;
     }).join('')
-    : '<p class="hint">ما فيه أحد ثاني دخل المجلس للحين.</p>';
+    : '<p class="hint">ما فيه أحد ثاني دخل للحين.</p>';
 }
 
 // Someone mentioned me in a room I'm not in.
@@ -1713,7 +1713,7 @@ function openPopover(uid, anchor) {
   pop.classList.toggle('has-card', Boolean(card));
   $('popAvatar').outerHTML = faceHtml(card || { name }, 'avatar avatar-32', colorFor(uid)).replace('<span ', '<span id="popAvatar" ');
   $('popName').textContent = name;
-  $('popStatus').textContent = [m ? (m.room ? `في ${roomName(m.room)}` : 'بالمجلس بدون غرفة') : 'مو موجود الحين'].filter(Boolean).join(' · ');
+  $('popStatus').textContent = [m ? (m.room ? `في ${roomName(m.room)}` : 'متصل بدون غرفة') : 'مو موجود الحين'].filter(Boolean).join(' · ');
   const sameRoom = Boolean(m && S.room && m.room === S.room);
   $('popVolBox').hidden = !sameRoom;
   const vol = Math.round((S.volumes[uid] ?? 1) * 100);

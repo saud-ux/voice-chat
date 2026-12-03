@@ -39,7 +39,7 @@ self.addEventListener('fetch', (e) => {
 self.addEventListener('push', (e) => {
   let d = {};
   try { d = e.data.json(); } catch {}
-  e.waitUntil(self.registration.showNotification(d.title || 'مجلس سعود', {
+  e.waitUntil(self.registration.showNotification(d.title || 'DISAUD', {
     body: d.body || '',
     tag: d.tag || 'majlis',
     renotify: true,
