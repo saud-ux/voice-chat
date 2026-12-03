@@ -725,6 +725,13 @@ window.addEventListener('keyup', (e) => {
   if (e.code === S.settings.pttKey) setPtt(false);
 });
 window.addEventListener('blur', () => setPtt(false));
+// Toggle Mute: one press mutes, the next unmutes (works while the site's tab is the one in front).
+window.addEventListener('keydown', (e) => {
+  if (!S.settings.muteKey || capturingKey || e.repeat || isTyping(e.target) || e.code !== S.settings.muteKey) return;
+  if (S.settings.mode === 'ptt' && e.code === S.settings.pttKey) return;
+  e.preventDefault();
+  toggleMute();
+});
 
 // ---------------------------------------------------------------------------
 // Screen sharing
@@ -1892,29 +1899,46 @@ async function refreshDevices() {
 function openSettings() {
   document.querySelectorAll('input[name=mode]').forEach((r) => { r.checked = r.value === S.settings.mode; });
   pendingKey = { code: S.settings.pttKey, label: S.settings.pttLabel };
+  pendingMute = { code: S.settings.muteKey || '', label: S.settings.muteLabel || '' };
   $('setKey').textContent = `الزر الحالي: ${pendingKey.label} (اضغط عشان تغيّره)`;
+  showMuteKey();
   $('setSounds').checked = S.settings.sounds !== false;
   $('setFilter').checked = Boolean(S.settings.filter);
   refreshDevices();
   $('settings').showModal();
 }
 
-$('setKey').addEventListener('click', () => {
-  capturingKey = true;
-  $('setKey').classList.add('listening');
-  $('setKey').textContent = 'اضغط الزر اللي تبيه الحين…';
-});
+let pendingMute = { code: '', label: '' };
+const showMuteKey = () => {
+  $('setMuteKey').textContent = pendingMute.code ? `الزر الحالي: ${pendingMute.label} (اضغط عشان تغيّره)` : 'ما فيه زر (اضغط عشان تختار)';
+  $('setMuteKeyDel').hidden = !pendingMute.code;
+};
+// capturingKey says which button is waiting for a key: 'ptt' or 'mute'.
+for (const [id, which] of [['setKey', 'ptt'], ['setMuteKey', 'mute']]) {
+  $(id).addEventListener('click', () => {
+    capturingKey = which;
+    $(id).classList.add('listening');
+    $(id).textContent = 'اضغط الزر اللي تبيه الحين…';
+  });
+}
+$('setMuteKeyDel').addEventListener('click', () => { pendingMute = { code: '', label: '' }; showMuteKey(); });
 window.addEventListener('keydown', (e) => {
   if (!capturingKey) return;
   e.preventDefault();
   e.stopPropagation();
+  const which = capturingKey;
   capturingKey = false;
   $('setKey').classList.remove('listening');
+  $('setMuteKey').classList.remove('listening');
   if (e.key !== 'Escape') {
     const label = e.key.length === 1 ? e.key.toUpperCase() : e.code.replace(/^Key|^Digit/, '');
-    pendingKey = { code: e.code, label };
+    const other = which === 'ptt' ? pendingMute.code : pendingKey.code;
+    if (e.code === other) toast('هذا الزر مستخدم للثاني. اختر زر غيره.', { error: true });
+    else if (which === 'ptt') pendingKey = { code: e.code, label };
+    else pendingMute = { code: e.code, label };
   }
   $('setKey').textContent = `الزر الحالي: ${pendingKey.label} (اضغط عشان تغيّره)`;
+  showMuteKey();
 }, true);
 
 $('settingsClose').addEventListener('click', () => $('settings').close());
@@ -1932,6 +1956,8 @@ $('settingsForm').addEventListener('submit', async (e) => {
   S.settings.noise = !S.settings.filter ? 'off' : !IS_PHONE && aiNoiseSupported() ? 'ai' : 'browser';
   S.settings.pttKey = pendingKey.code;
   S.settings.pttLabel = pendingKey.label;
+  S.settings.muteKey = pendingMute.code;
+  S.settings.muteLabel = pendingMute.label;
   const mode = document.querySelector('input[name=mode]:checked')?.value || 'open';
   store.set('settings', S.settings);
   setMode(mode);

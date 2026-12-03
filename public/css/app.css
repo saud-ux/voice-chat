@@ -620,3 +620,8 @@ a:hover { color: var(--text); }
   .tile.has-cam { padding: 0; }
   .yt-bar { gap: 2px; padding: 6px; }
 }
+
+/* Settings: a key button with a remove button beside it. */
+.key-row { display: flex; gap: 8px; }
+.key-row .btn-wide { flex: 1; }
+.key-row [hidden] { display: none; }
