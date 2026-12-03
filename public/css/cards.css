@@ -17,7 +17,7 @@
   background-image: radial-gradient(#ffffff38 2px, transparent 2.5px); background-size: 16px 16px;
 }
 .pc-top.bn { background-size: cover; background-position: center; }
-.pct { position: relative; height: 110px; }
+.pct { position: relative; height: 40px; }
 .pc-tag {
   position: absolute; top: 12px; left: 12px; background: var(--ink); color: #ffd54a; border-radius: 99px;
   padding: 2px 12px; font-size: 12px; font-weight: 700; max-width: calc(100% - 24px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -56,7 +56,7 @@
 .pc .pc-sb s { height: 13px; border: 2.5px solid var(--ink); border-radius: 99px; background: #fff; overflow: hidden; text-decoration: none; display: block; }
 .pc .pc-sb u { display: block; height: 100%; background: var(--c); }
 .pc-sm { border-width: 2.5px; border-radius: 18px; box-shadow: 4px 4px 0 var(--cs); }
-.pc-sm .pct { height: 70px; }
+.pc-sm .pct { height: 28px; }
 .pc-sm .pc-tag { top: 8px; left: 8px; font-size: 10.5px; padding: 1px 9px; }
 .pc-sm .pc-id { padding: 0 12px 4px; gap: 10px; }
 .pc-sm .pc-who b { font-size: 26px; }
@@ -266,7 +266,7 @@
   .adm-srow { grid-template-columns: 110px minmax(0, 1fr) 40px 22px; }
 }
 @media (max-width: 480px) {
-  .pc-lg .pct { height: 90px; }
+  .pc-lg .pct { height: 34px; }
   .pc-lg .pc-av { width: 90px; height: 90px; font-size: 40px; }
   .pc-lg .pc-who b { font-size: 32px; }
 }
