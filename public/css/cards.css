@@ -10,43 +10,60 @@
   background: #fff; color: var(--ink); border: 3px solid var(--cb); border-radius: 24px; box-shadow: 7px 7px 0 var(--cs);
   overflow: hidden; text-align: start; font-family: 'Readex Pro', sans-serif;
 }
+/* Top: the banner, full width and tall, with only the small tag on it. */
 .pct {
+  position: relative; height: 195px; border-bottom: 3px solid var(--ink);
   background-color: var(--c);
   background-image: radial-gradient(#ffffff38 2px, transparent 2.5px); background-size: 16px 16px;
-  display: flex; align-items: center; gap: 16px; padding: 18px 18px 16px; color: #fff; border-bottom: 3px solid var(--ink);
 }
 .pct.bn { background-size: cover; background-position: center; }
-.pct small { font-size: 11px; font-weight: 700; opacity: .92; display: block; text-shadow: 0 1px 2px #0006; }
-.pct b { font: 400 40px/1.1 'Lalezar', sans-serif; text-shadow: 2px 2px 0 var(--ink); display: block; overflow-wrap: anywhere; }
-.pc-who { min-width: 0; }
+.pc-tag {
+  position: absolute; top: 12px; left: 12px; background: var(--ink); color: #ffd54a; border-radius: 99px;
+  padding: 2px 12px; font-size: 12px; font-weight: 700; max-width: calc(100% - 24px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* Photo half over the banner's edge, name beside it. */
+.pc-id { display: flex; align-items: flex-end; gap: 14px; padding: 0 20px; margin-top: -62px; position: relative; }
+.pc-who { min-width: 0; padding-bottom: 6px; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+.pc-who b { font: 400 40px/1.05 'Lalezar', sans-serif; overflow-wrap: anywhere; }
 .pc-av {
-  width: 110px; height: 110px; border-radius: 50%; flex: none; display: grid; place-items: center;
-  color: #fff; font: 400 52px 'Lalezar', sans-serif; background-size: cover; background-position: center;
+  width: 118px; height: 118px; border-radius: 50%; flex: none; display: grid; place-items: center;
+  color: #fff; font: 400 54px 'Lalezar', sans-serif; background-size: cover; background-position: center;
   box-shadow: 0 0 0 7px var(--ring), 0 0 0 10px var(--edge), 3px 4px 0 10px var(--edge);
   margin: 10px;
 }
 .pc-av.has-photo { color: transparent; }
 .nick {
-  display: inline-block; margin-top: 6px; background: #fff; color: var(--ink); border: 2px solid var(--ink); border-radius: 9px;
-  padding: 0 9px; font: 400 16px 'Lalezar', sans-serif; transform: rotate(-3deg);
+  display: inline-block; background: var(--c); color: #fff; border: 2.5px solid var(--ink); border-radius: 10px;
+  padding: 0 10px; font: 400 17px 'Lalezar', sans-serif; transform: rotate(-3deg); text-shadow: 1px 1px 0 var(--ink);
 }
-.pcb { padding: 12px 18px 16px; }
+.pcb { padding: 10px 20px 18px; }
 .pcb p { margin: 0; }
-.pc .pc-role { font-weight: 700; font-size: 14px; }
-.pc .pc-quote { font: 400 20px 'Lalezar', sans-serif; margin: 4px 0 8px; color: var(--c); }
+/* The famous line, in a speech bubble pointing at the photo. */
+.pc .pc-quote {
+  position: relative; margin: 8px 0 12px; background: var(--cream2); border: 2.5px solid var(--ink); border-radius: 16px;
+  padding: 8px 14px; font: 400 20px/1.35 'Lalezar', sans-serif; color: var(--ink);
+}
+.pc .pc-quote::before {
+  content: ''; position: absolute; top: -10px; right: 50px; width: 16px; height: 16px; background: var(--cream2);
+  border-top: 2.5px solid var(--ink); border-left: 2.5px solid var(--ink); transform: rotate(45deg);
+}
+.pc .pc-role { font-weight: 700; font-size: 14px; margin-bottom: 8px; }
 .pc .pc-games { display: flex; gap: 6px; flex-wrap: wrap; }
 .pc .pc-games span { background: var(--cream2); border: 1.5px solid var(--ink); border-radius: 8px; padding: 0 8px; font-size: 12px; font-weight: 700; }
-.pc .pc-stats { display: grid; gap: 6px; margin-top: 10px; }
-.pc .pc-sb { display: grid; grid-template-columns: 96px minmax(0, 1fr) 40px; gap: 8px; align-items: center; font-size: 12px; font-weight: 700; }
-.pc .pc-sb s { height: 12px; border: 2px solid var(--ink); border-radius: 99px; background: #fff; overflow: hidden; text-decoration: none; display: block; }
+.pc .pc-stats { display: grid; gap: 7px; margin-top: 12px; }
+.pc .pc-sb { display: grid; grid-template-columns: 96px minmax(0, 1fr) 40px; gap: 8px; align-items: center; font-size: 13px; font-weight: 700; }
+.pc .pc-sb s { height: 13px; border: 2.5px solid var(--ink); border-radius: 99px; background: #fff; overflow: hidden; text-decoration: none; display: block; }
 .pc .pc-sb u { display: block; height: 100%; background: var(--c); }
 .pc-sm { border-width: 2.5px; border-radius: 18px; box-shadow: 4px 4px 0 var(--cs); }
-.pc-sm .pct { padding: 10px 12px; gap: 10px; }
-.pc-sm .pct b { font-size: 26px; }
-.pc-sm .pc-av { width: 60px; height: 60px; font-size: 28px; margin: 6px; box-shadow: 0 0 0 4px var(--ring), 0 0 0 6px var(--edge), 2px 3px 0 6px var(--edge); }
+.pc-sm .pct { height: 120px; }
+.pc-sm .pc-tag { top: 8px; left: 8px; font-size: 10.5px; padding: 1px 9px; }
+.pc-sm .pc-id { margin-top: -36px; padding: 0 12px; gap: 10px; }
+.pc-sm .pc-who b { font-size: 26px; }
+.pc-sm .pc-av { width: 64px; height: 64px; font-size: 28px; margin: 6px; box-shadow: 0 0 0 4px var(--ring), 0 0 0 6px var(--edge), 2px 3px 0 6px var(--edge); }
 .pc-sm .nick { font-size: 13px; }
-.pc-sm .pcb { padding: 8px 12px 10px; }
-.pc-sm .pc-quote { font-size: 15px; margin: 2px 0 6px; }
+.pc-sm .pcb { padding: 6px 12px 12px; }
+.pc-sm .pc-quote { font-size: 15px; margin: 6px 0 8px; padding: 5px 10px; border-radius: 12px; }
+.pc-sm .pc-quote::before { right: 28px; width: 12px; height: 12px; top: -8px; }
 .pc-sm .pc-role { font-size: 12px; }
 .pc-sm .pc-sb { grid-template-columns: 70px minmax(0, 1fr) 34px; font-size: 10.5px; }
 .pc-sm .pc-stats { gap: 3px; margin-top: 6px; }
@@ -248,6 +265,8 @@
   .adm-srow { grid-template-columns: 110px minmax(0, 1fr) 40px 22px; }
 }
 @media (max-width: 480px) {
-  .pc-av { width: 80px; height: 80px; font-size: 38px; }
-  .pct b { font-size: 30px; }
+  .pc-lg .pct { height: 150px; }
+  .pc-lg .pc-av { width: 90px; height: 90px; font-size: 40px; }
+  .pc-lg .pc-id { margin-top: -50px; }
+  .pc-lg .pc-who b { font-size: 32px; }
 }

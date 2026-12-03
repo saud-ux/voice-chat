@@ -18,16 +18,18 @@ const tagOf = (c) => (typeof c.tag === 'string' ? c.tag : defaultTag(c));
 
 export function cardHtml(c, size = 'lg') {
   const color = c.color || '#2563eb';
-  const banner = c.banner ? ` style="background-image:linear-gradient(#0000 20%,#0008),url('${imgUrl(c.banner)}')"` : '';
+  // The banner gets the whole top of the card: nothing is written over it but the small tag.
+  const banner = c.banner ? ` style="background-image:url('${imgUrl(c.banner)}')"` : '';
   const games = (c.games || []).map((g) => `<span>${esc(g)}</span>`).join('');
   const stats = (c.stats || []).map(([n, v]) => `<div class="pc-sb"><span>${esc(n)}</span><s><u style="width:${Number(v) || 0}%"></u></s><b>${num(Number(v) || 0)}٪</b></div>`).join('');
   return `<div class="pc pc-${size} cf-${esc(c.cardFrame || 'classic')} af-${esc(c.photoFrame || 'classic')}" style="--c:${esc(color)}">
-    <div class="pct${c.banner ? ' bn' : ''}"${banner}>${faceHtml(c, 'pc-av')}
-      <div class="pc-who">${tagOf(c) ? `<small>${esc(tagOf(c))}</small>` : ''}<b>${esc(c.name)}</b>${c.nick ? `<span class="nick">${esc(c.nick)}</span>` : ''}</div>
+    <div class="pct${c.banner ? ' bn' : ''}"${banner}>${tagOf(c) ? `<small class="pc-tag">${esc(tagOf(c))}</small>` : ''}</div>
+    <div class="pc-id">${faceHtml(c, 'pc-av')}
+      <div class="pc-who"><b>${esc(c.name)}</b>${c.nick ? `<span class="nick">${esc(c.nick)}</span>` : ''}</div>
     </div>
     ${c.role || c.quote || games || stats ? `<div class="pcb">
-      ${c.role ? `<p class="pc-role">🎭 ${esc(c.role)}</p>` : ''}
       ${c.quote ? `<p class="pc-quote">${esc(c.quote)}</p>` : ''}
+      ${c.role ? `<p class="pc-role">🎭 ${esc(c.role)}</p>` : ''}
       ${games ? `<div class="pc-games">${games}</div>` : ''}
       ${stats ? `<div class="pc-stats">${stats}</div>` : ''}
     </div>` : ''}
@@ -50,7 +52,7 @@ export function showReveal(card, onDone) {
 // ---------------------------------------------------------------------------
 const SHAPES = {
   photo: { title: 'صورة البروفايل', box: [300, 300], out: [512, 512], round: true },
-  banner: { title: 'البنر', box: [360, 140], out: [1200, 467], round: false },
+  banner: { title: 'البنر', box: [360, 160], out: [1200, 533], round: false },
 };
 
 const loadImage = (file) => new Promise((resolve, reject) => {
