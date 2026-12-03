@@ -19,8 +19,6 @@ const store = {
 };
 
 const IS_PHONE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-const IS_IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const STANDALONE = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
 // Opus bitrates (bits/second): always the highest quality.
 const QUALITY = { mic: 128000, screenAudio: 256000 };
@@ -90,7 +88,6 @@ const S = {
   admin: false,
   adminKey: store.get('adminKey', null),
   fmute: false,
-  installPrompt: null,
   invite: new URLSearchParams(location.search).get('room'),
   inviteDm: new URLSearchParams(location.search).get('dm'),
   tab: 'call',
@@ -180,7 +177,7 @@ let pingTimer = null;
 
 function connect() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  const q = new URLSearchParams({ token: S.token || '', status: S.me.status });
+  const q = new URLSearchParams({ token: S.token || '', status: '' });
   const ws = new WebSocket(`${proto}://${location.host}/ws?${q}`);
   S.ws = ws;
   ws.onopen = () => {
@@ -897,16 +894,11 @@ function renderMe() {
   $('meAvatar').outerHTML = faceHtml(S.cards.get(me.id) || me, 'avatar avatar-40', colorFor(me.id)).replace('<span ', '<span id="meAvatar" ');
   $('adminBtn').hidden = !S.admin;
   $('meName').textContent = me.name;
-  const st = $('statusBtn');
-  // No status: no line under the name (tapping the name sets one).
-  st.textContent = S.me.status || '';
-  st.hidden = !S.me.status;
-  st.title = 'غيّر حالتك';
 }
 
 const crown = (m) => (m.admin ? `<span class="crown" title="صاحب المجلس">${icon('crown')}</span>` : '');
 const miniHtml = (m) => `<div class="mini${S.speaking.has(m.id) ? ' speaking' : ''}${m.id === S.me.id ? ' self' : ''}" data-speak="${esc(m.id)}" data-person="${esc(m.id)}" title="${esc(m.name)}">${avatar(m, 24)}
-  <span class="who"><span class="who-name">${esc(m.name)}${crown(m)}</span>${m.status ? `<small>${esc(m.status)}</small>` : ''}</span>${memberStatusIcons(m)}</div>`;
+  <span class="who"><span class="who-name">${esc(m.name)}${crown(m)}</span></span>${memberStatusIcons(m)}</div>`;
 
 function renderRooms() {
   const idle = S.members.filter((m) => !m.room);
@@ -997,7 +989,7 @@ function renderStage() {
     const body = `<span class="tile-badges">${memberStatusIcons(m)}</span>${volNote}
         ${avatar(m, 64)}
         <span class="tile-name">${esc(m.name)}${crown(m)}${self ? ' (أنت)' : ''}</span>
-        ${m.status ? `<span class="tile-status">${esc(m.status)}</span>` : ''}`;
+`;
     let t = tileEls.get(m.id);
     if (!t) {
       const el = document.createElement('button');
@@ -1732,7 +1724,7 @@ function openPopover(uid, anchor) {
   pop.classList.toggle('has-card', Boolean(card));
   $('popAvatar').outerHTML = faceHtml(card || { name }, 'avatar avatar-32', colorFor(uid)).replace('<span ', '<span id="popAvatar" ');
   $('popName').textContent = name;
-  $('popStatus').textContent = [m?.status, m ? (m.room ? `في ${roomName(m.room)}` : 'بالمجلس بدون غرفة') : 'مو موجود الحين'].filter(Boolean).join(' · ');
+  $('popStatus').textContent = [m ? (m.room ? `في ${roomName(m.room)}` : 'بالمجلس بدون غرفة') : 'مو موجود الحين'].filter(Boolean).join(' · ');
   const sameRoom = Boolean(m && S.room && m.room === S.room);
   $('popVolBox').hidden = !sameRoom;
   const vol = Math.round((S.volumes[uid] ?? 1) * 100);
@@ -1834,9 +1826,6 @@ function openSettings() {
   document.querySelectorAll('input[name=mode]').forEach((r) => { r.checked = r.value === S.settings.mode; });
   pendingKey = { code: S.settings.pttKey, label: S.settings.pttLabel };
   $('setKey').textContent = `الزر الحالي: ${pendingKey.label} (اضغط عشان تغيّره)`;
-  $('setNotify').checked = S.settings.notify;
-  renderNotifyHint();
-  renderInstall();
   refreshDevices();
   $('settings').showModal();
 }
@@ -1893,85 +1882,14 @@ async function swapMic() {
 // ---------------------------------------------------------------------------
 // Notifications when someone joins (Web Push)
 // ---------------------------------------------------------------------------
-const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
-
-function renderNotifyHint(text) {
-  const hint = $('notifyHint');
-  const box = $('setNotify');
-  let msg = text || '';
-  if (!msg) {
-    if (IS_IOS && !STANDALONE) msg = 'على الآيفون: ثبّت الموقع على الشاشة الرئيسية أول (تحت قسم التطبيق)، وبعدها فعّل التنبيهات من التطبيق.';
-    else if (!pushSupported()) msg = 'متصفحك ما يدعم التنبيهات.';
-    else if (Notification.permission === 'denied') msg = 'التنبيهات مقفولة لهذا الموقع من إعدادات المتصفح. افتحها من هناك وبعدين فعّلها هنا.';
-  }
-  box.disabled = !pushSupported() || (IS_IOS && !STANDALONE);
-  hint.textContent = msg;
-  hint.hidden = !msg;
-}
-
-async function pushKey() {
-  const res = await fetch('/api/push/key');
-  const { key } = await res.json();
-  if (!key) throw Object.assign(new Error('no key'), { code: 'server' });
-  return key;
-}
-
-const b64uBytes = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
-const sameKey = (a, b) => a && b && a.byteLength === b.byteLength && new Uint8Array(a).every((x, i) => x === b[i]);
-
-async function subscribePush({ ask }) {
-  if (!pushSupported()) throw Object.assign(new Error('unsupported'), { code: 'unsupported' });
-  if (ask && Notification.permission !== 'granted') {
-    const perm = await Notification.requestPermission();
-    if (perm !== 'granted') throw Object.assign(new Error('denied'), { code: 'denied' });
-  }
-  if (Notification.permission !== 'granted') throw Object.assign(new Error('denied'), { code: 'denied' });
-  const reg = await navigator.serviceWorker.ready;
-  const key = b64uBytes(await pushKey());
-  let sub = await reg.pushManager.getSubscription();
-  if (sub && !sameKey(sub.options?.applicationServerKey, key)) {
-    await sub.unsubscribe().catch(() => {});
-    sub = null;
-  }
-  sub ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-  send({ t: 'push', on: true, sub: sub.toJSON() });
-}
-
-async function setNotify(on) {
-  if (on) {
-    try {
-      await subscribePush({ ask: true });
-      S.settings.notify = true;
-      toast('تمام! بننبهك إذا أحد دخل غرفة وأنت مو موجود.');
-    } catch (err) {
-      console.warn('push', err);
-      S.settings.notify = false;
-      $('setNotify').checked = false;
-      renderNotifyHint(err.code === 'denied' ? 'ما سمحت بالتنبيهات. تقدر تسمح لها من إعدادات المتصفح.' : err.code === 'server' ? 'التنبيهات مو مجهّزة في السيرفر للحين.' : 'ما قدرنا نفعّل التنبيهات على هذا الجهاز.');
-    }
-  } else {
-    S.settings.notify = false;
-    send({ t: 'push', on: false });
-    try { (await (await navigator.serviceWorker?.ready)?.pushManager.getSubscription())?.unsubscribe(); } catch {}
-  }
-  store.set('settings', S.settings);
-}
-
-// After every (re)connect, make sure the server has this device's current subscription.
+// The switch for these is gone from settings: a device that had them on turns them off.
 async function syncPush() {
   if (!S.settings.notify) return;
-  try {
-    await subscribePush({ ask: false });
-  } catch (err) {
-    if (err.code === 'denied' || err.code === 'unsupported') {
-      S.settings.notify = false;
-      store.set('settings', S.settings);
-      send({ t: 'push', on: false });
-    }
-  }
+  S.settings.notify = false;
+  store.set('settings', S.settings);
+  send({ t: 'push', on: false });
+  try { (await (await navigator.serviceWorker?.ready)?.pushManager.getSubscription())?.unsubscribe(); } catch {}
 }
-
-$('setNotify').addEventListener('change', (e) => setNotify(e.target.checked));
 
 // Tapping a notification opens the site with ?room=…; offer to go straight in.
 function showInvite(roomId = S.invite) {
@@ -1992,58 +1910,11 @@ navigator.serviceWorker?.addEventListener('message', (e) => {
   else if (e.data.room) showInvite(e.data.room);
 });
 
-// ---------------------------------------------------------------------------
-// Install as an app (PWA)
-// ---------------------------------------------------------------------------
-window.addEventListener('beforeinstallprompt', (e) => {
-  e.preventDefault();
-  S.installPrompt = e;
-  renderInstall();
-});
-window.addEventListener('appinstalled', () => {
-  S.installPrompt = null;
-  renderInstall();
-  toast('ثبّتنا مجلس سعود على جهازك');
-});
 
-function renderInstall() {
-  const btn = $('installBtn');
-  const hint = $('installHint');
-  btn.hidden = !S.installPrompt;
-  if (STANDALONE) hint.textContent = 'أنت فاتح مجلس سعود كتطبيق.';
-  else if (S.installPrompt) hint.textContent = 'يصير له أيقونة على جهازك ويفتح بصفحة كاملة مثل التطبيقات.';
-  else if (IS_IOS) hint.textContent = 'على الآيفون: افتح الموقع من سفاري، اضغط زر المشاركة، واختر "إضافة إلى الشاشة الرئيسية".';
-  else hint.textContent = 'من قائمة المتصفح اختر "تثبيت التطبيق" أو "إضافة إلى الشاشة الرئيسية".';
-}
-
-$('installBtn').addEventListener('click', async () => {
-  const prompt = S.installPrompt;
-  if (!prompt) return;
-  S.installPrompt = null;
-  prompt.prompt();
-  try { await prompt.userChoice; } catch {}
-  renderInstall();
-});
-
-// ---------------------------------------------------------------------------
-// Custom status ("ألعب فالورانت")
-// ---------------------------------------------------------------------------
-function setStatus(text) {
-  S.me.status = Array.from(String(text || '').trim()).slice(0, 40).join('');
-  store.set('status', S.me.status);
-  send({ t: 'status', text: S.me.status });
-  renderMe();
-}
-function openStatus() {
-  $('statusInput').value = S.me.status;
-  $('statusDlg').showModal();
-  $('statusInput').focus();
-}
-$('statusBtn').addEventListener('click', openStatus);
 // Your name or picture opens your own card.
 function openMyCard() {
   const card = S.cards.get(S.me.id);
-  if (!card) return openStatus();
+  if (!card) return;
   $('meCard').innerHTML = cardHtml(card, 'lg');
   $('meCardDlg').showModal();
 }
@@ -2051,16 +1922,6 @@ $('meName').addEventListener('click', openMyCard);
 document.querySelector('.me').addEventListener('click', (e) => { if (e.target.closest('#meAvatar')) openMyCard(); });
 $('meCardClose').addEventListener('click', () => $('meCardDlg').close());
 $('meCardDlg').addEventListener('click', (e) => { if (e.target === $('meCardDlg')) $('meCardDlg').close(); });
-$('meCardStatus').addEventListener('click', () => { $('meCardDlg').close(); openStatus(); });
-$('statusChips').addEventListener('click', (e) => {
-  const chip = e.target.closest('[data-status]');
-  if (!chip) return;
-  $('statusInput').value = chip.dataset.status;
-  $('statusInput').focus();
-});
-$('statusForm').addEventListener('submit', () => setStatus($('statusInput').value));
-$('statusClear').addEventListener('click', () => { setStatus(''); $('statusDlg').close(); });
-$('statusClose').addEventListener('click', () => $('statusDlg').close());
 
 // ---------------------------------------------------------------------------
 // Events

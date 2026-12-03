@@ -240,11 +240,9 @@ window.onYouTubeIframeAPIReady?.();
   }
   // The video keeps playing through redraws (no flicker).
   await b.evaluate((id) => { window.__camEl = document.querySelector(`.tile[data-uid="${id}"] video`); }, aId);
-  await a.evaluate(() => window.__majlis.send({ t: 'status', text: 'كاميرا شغالة' }));
   await b.click('#micBtn');
   await sleep(700);
   check(await b.evaluate((id) => document.querySelector(`.tile[data-uid="${id}"] video`) === window.__camEl && !window.__camEl.paused, aId), 'camera video survives redraws without restarting');
-  check(await b.evaluate((id) => document.querySelector(`.tile[data-uid="${id}"]`).textContent.includes('كاميرا شغالة'), aId), 'name and status still update on a camera tile');
   await b.click('#micBtn');
   await b.screenshot({ path: `${OUT}/m5-camera.png` });
   // Phone

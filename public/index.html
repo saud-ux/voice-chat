@@ -93,7 +93,6 @@
       <div id="meAvatar" class="avatar avatar-40"></div>
       <div class="me-info">
         <b id="meName"></b>
-        <button type="button" id="statusBtn" class="status-btn"></button>
       </div>
       <button type="button" id="settingsBtn" class="icon-btn" aria-label="الإعدادات"><svg><use href="#i-gear"/></svg></button>
     </div>
@@ -199,40 +198,8 @@
     <label for="setKey" class="label">زر "اضغط وتكلم"</label>
     <button type="button" id="setKey" class="btn btn-wide"></button>
 
-    <div class="label">التنبيهات</div>
-    <label class="check"><input type="checkbox" id="setNotify"><span>نبّهني إذا أحد دخل غرفة وأنا مو موجود</span></label>
-    <p class="hint" id="notifyHint" hidden></p>
-
-    <div class="label">التطبيق</div>
-    <button type="button" id="installBtn" class="btn btn-wide" hidden><svg><use href="#i-download"/></svg><span>ثبّت مجلس سعود على جهازك</span></button>
-    <p class="hint" id="installHint"></p>
 
     <button type="submit" class="btn btn-accent btn-wide">حفظ</button>
-  </form>
-</dialog>
-
-<!-- Custom status -->
-<dialog id="statusDlg" class="panel dialog">
-  <form method="dialog" id="statusForm">
-    <div class="dialog-head">
-      <h2>حالتك</h2>
-      <button type="button" class="icon-btn" id="statusClose" aria-label="إغلاق"><svg><use href="#i-x"/></svg></button>
-    </div>
-    <p class="hint">تطلع جنب اسمك عند الكل.</p>
-    <label for="statusInput" class="label">وش تسوي الحين؟</label>
-    <input id="statusInput" class="input" maxlength="40" autocomplete="off" placeholder="مثلاً: ألعب فالورانت">
-    <div class="chips" id="statusChips">
-      <button type="button" data-status="🎮 ألعب">🎮 ألعب</button>
-      <button type="button" data-status="💬 فاضي أسولف">💬 فاضي أسولف</button>
-      <button type="button" data-status="⏳ مشغول شوي">⏳ مشغول شوي</button>
-      <button type="button" data-status="🍽️ آكل وراجع">🍽️ آكل وراجع</button>
-      <button type="button" data-status="🚗 برا البيت">🚗 برا البيت</button>
-      <button type="button" data-status="💤 نايم">💤 نايم</button>
-    </div>
-    <div class="dialog-actions">
-      <button type="button" id="statusClear" class="btn">امسح الحالة</button>
-      <button type="submit" class="btn btn-accent">حفظ</button>
-    </div>
   </form>
 </dialog>
 
@@ -285,7 +252,6 @@
 <dialog id="meCardDlg" class="me-card-dlg" aria-label="بطاقتك">
   <div id="meCard"></div>
   <div class="me-card-actions">
-    <button type="button" id="meCardStatus" class="stk-btn">غيّر حالتك</button>
     <button type="button" id="meCardClose" class="ghost">إغلاق</button>
   </div>
 </dialog>

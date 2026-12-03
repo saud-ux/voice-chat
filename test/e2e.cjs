@@ -1,5 +1,5 @@
 // End-to-end test: two people join a room, hear each other, chat (replies, reactions, pictures),
-// mute, share a screen, leave; status, notifications and the installable app.
+// mute, share a screen, leave; your own card and the installable app.
 // Usage: node test/e2e.cjs [baseUrl] [--fake-sfu]
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -60,14 +60,10 @@ async function waitFor(page, fn, arg, timeout = 15000) {
   const b = await person('خالد', { width: 1440, height: 860 });
   check(await waitFor(a, () => window.__majlis.S.members.length === 2), 'both people show as online');
 
-  // Custom status
-  await a.click('#meName'); // your card opens; its button sets the status
-  await a.click('#meCardStatus');
-  await a.click('#statusChips [data-status="🎮 ألعب"]');
-  await a.fill('#statusInput', 'ألعب فالورانت');
-  await a.click('#statusForm button[type=submit]');
-  check(await waitFor(b, () => [...document.querySelectorAll('.who small')].some((el) => el.textContent === 'ألعب فالورانت')), 'B sees A status "ألعب فالورانت"');
-  check(await a.$eval('#statusBtn', (el) => el.textContent) === 'ألعب فالورانت', 'A sees own status under the name');
+  // Your name opens your own card (there's no status any more)
+  await a.click('#meName');
+  check(await a.isVisible('#meCardDlg .pc'), 'A sees own card from the name');
+  await a.click('#meCardClose');
   await a.screenshot({ path: `${OUT}/01-lobby.png` });
 
   await a.click('.lobby-room[data-room="game1"]');
