@@ -53,8 +53,10 @@ https://majlis-saud.hollowzulfi.workers.dev
 The site is closed: only people Saud made an account for get in. Anyone without a link sees a locked page,
 and the voice server proxy refuses them too.
 
-- Saud opens `https://<site>/#admin=<key>` once (secret `ADMIN_KEY`). That makes his own account; from then
-  on the crown button next to the site name opens **بطاقات الشلة**.
+- The owner's own link is printed at the end of every `npm run deploy` (👑 رابطك أنت). It is made once and kept in
+  `owner-link.txt` (not in git); the worker only gets its hash. Opening it makes the owner's account; from then on
+  the crown button next to the site name opens **بطاقات الشلة**. Deploying from another folder makes a new owner
+  link that opens the same account. (The old `…/#admin=<ADMIN_KEY>` still works if that secret is set.)
 - There he adds each friend and fills their card: name, title (اللقب), their role in the group, their famous line,
   games, any stats he likes (0–100), a sticker emoji and a color, plus a **profile picture** and a **banner**
   (pick a picture, drag and zoom to fit; stored like chat pictures). The preview shows the card as they will see it.

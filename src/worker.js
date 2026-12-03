@@ -77,7 +77,7 @@ export default {
 
     // Private links: …/دخول/<token> (or …/in/<token>) open the site, which keeps the token on the device.
     const decodedPath = (() => { try { return decodeURIComponent(path); } catch { return path; } })();
-    if (/^\/(in|دخول)\/[a-z0-9-]{1,20}\/?$/.test(decodedPath) && (request.method === 'GET' || request.method === 'HEAD')) {
+    if (/^\/(in|دخول)\/[a-z0-9-]{1,40}\/?$/.test(decodedPath) && (request.method === 'GET' || request.method === 'HEAD')) {
       const res = serveStatic(new Request(new URL('/', url), { method: request.method, headers: request.headers }));
       const out = new Response(res.body, res);
       out.headers.set('referrer-policy', 'no-referrer');

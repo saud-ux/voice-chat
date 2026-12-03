@@ -2,3 +2,5 @@ node_modules/
 .wrangler/
 .dev.vars
 src/static-files.js
+src/owner-hash.js
+owner-link.txt

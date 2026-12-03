@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { sendPush } from './push.js';
+import { OWNER_HASH } from './owner-hash.js';
 
 // The fixed rooms of the site. People can also make temporary rooms (deleted once empty).
 export const ROOMS = [
@@ -270,8 +271,13 @@ export class Majlis extends DurableObject {
   async ownerLogin(request) {
     let body;
     try { body = await request.json(); } catch { return json({ error: 'bad' }, 400); }
+    // Either the owner's private link (made at deploy, see scripts/build-static.mjs) or the old ADMIN_KEY.
+    const link = typeof body?.link === 'string' && /^[a-z0-9]{5}(-[a-z0-9]{5}){3}$/.test(body.link) ? body.link : '';
     const key = typeof body?.key === 'string' && body.key.length < 200 ? body.key : '';
-    if (!this.env.ADMIN_KEY || !key || !(await sameSecret(key, this.env.ADMIN_KEY))) return json({ error: 'bad_key' }, 403);
+    const linkHash = link ? [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(link)))].map((b) => b.toString(16).padStart(2, '0')).join('') : '';
+    const okLink = Boolean(link && OWNER_HASH && (await sameSecret(linkHash, OWNER_HASH)));
+    const okKey = Boolean(this.env.ADMIN_KEY && key && (await sameSecret(key, this.env.ADMIN_KEY)));
+    if (!okLink && !okKey) return json({ error: 'bad_key' }, 403);
     const accs = await this.accounts();
     let owner = Object.values(accs).find((a) => a.owner);
     if (!owner) {

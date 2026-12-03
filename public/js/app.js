@@ -117,10 +117,10 @@ Object.defineProperty(S, 'chat', {
   let path = location.pathname;
   try { path = decodeURIComponent(path); } catch {}
   const m = path.match(/^\/(?:in|دخول)\/([a-z0-9]{5}-[a-z0-9]{5})\/?$/);
-  if (m) {
-    store.set('token', m[1]);
-    history.replaceState(null, '', `/${location.search}${location.hash}`);
-  }
+  const owner = path.match(/^\/(?:in|دخول)\/([a-z0-9]{5}(?:-[a-z0-9]{5}){3})\/?$/);
+  if (m) store.set('token', m[1]);
+  if (owner) S.ownerLink = owner[1];
+  if (m || owner) history.replaceState(null, '', `/${location.search}${location.hash}`);
   S.token = store.get('token', null);
 }
 if (!S.me.id) {
@@ -2300,19 +2300,20 @@ $('adminBtn').addEventListener('click', () => editor.open());
 
 async function boot() {
   // The owner's key (…/#admin=<key>) becomes Saud's own account on this device.
-  if (!S.token && S.adminKey) {
+  // The owner's private link (printed when deploying) does the same.
+  if (S.ownerLink || (!S.token && S.adminKey)) {
     try {
       const res = await fetch('/api/owner', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ key: S.adminKey, id: S.me.id, name: S.me.name }),
+        body: JSON.stringify({ link: S.ownerLink || undefined, key: S.ownerLink ? undefined : S.adminKey, id: S.me.id, name: S.me.name }),
       });
       if (res.ok) {
         S.token = (await res.json()).token;
         store.set('token', S.token);
       } else if (res.status === 403) {
-        S.adminKey = null;
-        store.set('adminKey', null);
+        if (!S.ownerLink) { S.adminKey = null; store.set('adminKey', null); }
+        if (!S.token) return showLocked('الرابط هذا ما يشتغل. استخدم الرابط اللي طلع لك آخر مرة نشرت فيها الموقع.');
       }
     } catch {}
   }
