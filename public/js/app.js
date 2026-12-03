@@ -679,6 +679,13 @@ function toggleMute() {
   applyMicGate();
   send({ t: 'state', muted: S.muted || S.deaf, deaf: S.deaf });
   render();
+  // Animated directly, so a redraw of the button can't cut it short.
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    $('micBtn').animate(S.muted
+      ? [{ transform: 'none' }, { transform: 'translateX(-5px) rotate(-6deg)' }, { transform: 'translateX(5px) rotate(6deg)' }, { transform: 'translateX(-4px) rotate(-4deg)' }, { transform: 'translateX(3px) rotate(3deg)' }, { transform: 'none' }]
+      : [{ transform: 'none' }, { transform: 'scale(1.15)', offset: .4 }, { transform: 'none' }],
+    { duration: 400, easing: S.muted ? 'ease' : 'cubic-bezier(.2,1.8,.4,1)' });
+  }
 }
 
 function toggleDeaf() {
@@ -896,11 +903,26 @@ function renderMe() {
   $('meName').textContent = me.name;
 }
 
+// Restart a one-shot CSS animation on an element.
+const replay = (el, cls) => { if (!el) return; el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); };
+// Who just arrived somewhere (joined a room, left one, came online): they pop in once.
+const lastPlace = new Map();
+let fresh = new Set();
+function noteArrivals() {
+  const first = !lastPlace.size;
+  fresh = new Set();
+  const now = new Map(S.members.map((m) => [m.id, m.room || '']));
+  if (!first) for (const [id, place] of now) if (lastPlace.get(id) !== place) fresh.add(id);
+  lastPlace.clear();
+  for (const [id, place] of now) lastPlace.set(id, place);
+}
+
 const crown = (m) => (m.admin ? `<span class="crown" title="المشرف">${icon('crown')}</span>` : '');
-const miniHtml = (m) => `<div class="mini${S.speaking.has(m.id) ? ' speaking' : ''}${m.id === S.me.id ? ' self' : ''}" data-speak="${esc(m.id)}" data-person="${esc(m.id)}" title="${esc(m.name)}">${avatar(m, 24)}
+const miniHtml = (m) => `<div class="mini${fresh.has(m.id) ? ' pin' : ''}${S.speaking.has(m.id) ? ' speaking' : ''}${m.id === S.me.id ? ' self' : ''}" data-speak="${esc(m.id)}" data-person="${esc(m.id)}" title="${esc(m.name)}">${avatar(m, 24)}
   <span class="who"><span class="who-name">${esc(m.name)}${crown(m)}</span></span>${memberStatusIcons(m)}</div>`;
 
 function renderRooms() {
+  noteArrivals();
   const idle = S.members.filter((m) => !m.room);
   $('rooms').innerHTML = S.rooms
     .map((r) => {
@@ -918,10 +940,14 @@ function renderRooms() {
 
 const canManage = (room) => Boolean(room) && (S.admin || (room.temp && room.owner === S.me.id));
 
+let stageRoom;
 function renderStage() {
   const head = $('stageHead');
   const tiles = $('tiles');
   const lobby = $('lobby');
+  const moved = stageRoom !== undefined && stageRoom !== S.room;
+  stageRoom = S.room;
+  if (moved) replay(S.room ? head : lobby, 'm-slide');
   if (!S.room) {
     head.innerHTML = '';
     tiles.innerHTML = '';
@@ -967,9 +993,16 @@ function renderStage() {
   const ordered = [...ms].sort((a, b) => (a.id === S.me.id ? -1 : b.id === S.me.id ? 1 : 0));
   // Tiles are kept between renders so camera videos keep playing without a flicker.
   const ids = new Set(ordered.map((m) => m.id));
-  for (const [uid, t] of tileEls) if (!ids.has(uid)) { t.el.remove(); tileEls.delete(uid); }
+  for (const [uid, t] of tileEls) {
+    if (ids.has(uid)) continue;
+    tileEls.delete(uid);
+    t.el.dataset.leaving = '1';
+    t.el.classList.remove('pin');
+    t.el.classList.add('pout');
+    setTimeout(() => t.el.remove(), 300);
+  }
   for (const [uid, c] of camEls) if (!ids.has(uid)) { c.video.srcObject = null; camEls.delete(uid); }
-  [...tiles.children].forEach((el) => { if (![...tileEls.values()].some((t) => t.el === el)) el.remove(); });
+  [...tiles.children].forEach((el) => { if (!el.dataset.leaving && ![...tileEls.values()].some((t) => t.el === el)) el.remove(); });
   ordered.forEach((m, i) => {
     const self = m.id === S.me.id;
     const video = camVideoFor(m);
@@ -986,18 +1019,21 @@ function renderStage() {
       el.dataset.uid = m.id;
       el.dataset.speak = m.id;
       el.innerHTML = '<div class="tile-cam"></div><div class="tile-body"></div>';
-      t = { el, body: null };
+      t = { el, body: null, born: Date.now() };
+      // Walking into a room: everyone pops in one after another.
+      if (moved) el.style.animationDelay = `${Math.min(i, 8) * 60}ms`;
       tileEls.set(m.id, t);
     }
     const { el } = t;
-    el.className = `tile${self ? ' self' : ''}${S.speaking.has(m.id) ? ' speaking' : ''}${video ? ' has-cam' : ''}`;
+    el.className = `tile${Date.now() - t.born < 900 ? ' pin' : ''}${self ? ' self' : ''}${S.speaking.has(m.id) ? ' speaking' : ''}${video ? ' has-cam' : ''}`;
     if (self) { el.tabIndex = -1; el.removeAttribute('aria-label'); } else { el.removeAttribute('tabindex'); el.setAttribute('aria-label', `صوت ${m.name}`); }
     if (t.body !== body) { t.body = body; el.lastElementChild.innerHTML = body; }
     const slot = el.firstElementChild;
     if (video && video.parentNode !== slot) { slot.replaceChildren(video); video.play().catch(() => {}); }
     if (!video && slot.firstChild) slot.replaceChildren();
-    if (tiles.children[i] !== el) {
-      tiles.insertBefore(el, tiles.children[i] || null);
+    const live = [...tiles.children].filter((c) => !c.dataset.leaving);
+    if (live[i] !== el) {
+      tiles.insertBefore(el, live[i] || null);
       video?.play().catch(() => {});
     }
   });
@@ -1232,6 +1268,8 @@ function onChat(ch, msg) {
       list.push(msg);
       if (list.length === 1) box.innerHTML = '';
       box.insertAdjacentHTML('beforeend', msgHtml(msg, prev));
+      const added = box.lastElementChild;
+      added?.classList.add(added.classList.contains('mentioned') ? 'shine' : 'newm');
       if (stick || mine) box.scrollTop = box.scrollHeight;
       // Pictures change height once loaded; keep the newest message in view.
       box.lastElementChild?.querySelector('img')?.addEventListener('load', () => {
@@ -1294,10 +1332,14 @@ function renderTyping() {
   for (const [k, t] of S.typing) if (t.until < now) S.typing.delete(k);
   const names = [...S.typing.values()].filter((t) => t.ch === S.conv).map((t) => t.name);
   const el = $('typing');
-  el.textContent = !names.length ? ''
+  const text = !names.length ? ''
     : names.length === 1 ? `${names[0]} يكتب…`
       : names.length === 2 ? `${names[0]} و${names[1]} يكتبون…`
         : 'كم واحد يكتبون…';
+  // Only touch it when it changes, so the dots keep bouncing smoothly.
+  if (el.dataset.text === text) return;
+  el.dataset.text = text;
+  el.innerHTML = text ? `<span class="tdots" aria-hidden="true"><i></i><i></i><i></i></span>${esc(text)}` : '';
 }
 setInterval(() => { if (S.typing.size) renderTyping(); }, 1000);
 
@@ -1675,16 +1717,29 @@ setInterval(() => {
   if (!S.room) return;
   const now = Date.now();
   const THRESHOLD = 0.02;
+  const levels = new Map();
   for (const [k, p] of S.pulled) {
-    if (p.kind === 'mic' && audio.level(k) > THRESHOLD) lastLoud.set(p.uid, now);
+    if (p.kind !== 'mic') continue;
+    const lvl = audio.level(k);
+    if (lvl > THRESHOLD) lastLoud.set(p.uid, now);
+    levels.set(p.uid, Math.max(levels.get(p.uid) || 0, lvl));
   }
-  if (transmitting() && audio.localLevel() > THRESHOLD) lastLoud.set(S.me.id, now);
+  if (transmitting()) {
+    const lvl = audio.localLevel();
+    if (lvl > THRESHOLD) lastLoud.set(S.me.id, now);
+    levels.set(S.me.id, lvl);
+  }
   const next = new Set();
   for (const [uid, t] of lastLoud) if (now - t < 300) next.add(uid);
   const changed = [...next].filter((u) => !S.speaking.has(u)).concat([...S.speaking].filter((u) => !next.has(u)));
   S.speaking = next;
   for (const uid of changed) {
     document.querySelectorAll(`[data-speak="${CSS.escape(uid)}"]`).forEach((el) => el.classList.toggle('speaking', next.has(uid)));
+  }
+  // How loud: the ring around their picture grows with it.
+  for (const uid of next) {
+    const v = Math.min(1, (levels.get(uid) || 0) * 6).toFixed(2);
+    document.querySelectorAll(`[data-speak="${CSS.escape(uid)}"]`).forEach((el) => el.style.setProperty('--lvl', v));
   }
 }, 100);
 
@@ -1729,6 +1784,7 @@ function openPopover(uid, anchor) {
       + S.rooms.filter((r) => r.id !== m.room).map((r) => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('');
   }
   pop.hidden = false;
+  replay(pop, 'm-flip');
   const r = anchor.getBoundingClientRect();
   const w = pop.offsetWidth;
   const h = pop.offsetHeight;

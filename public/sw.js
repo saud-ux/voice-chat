@@ -1,7 +1,7 @@
 // Service worker: lets the site install as an app, opens offline with the last
 // copy of the page, and shows "X joined" notifications.
-const CACHE = 'majlis-v3';
-const SHELL = ['/', '/css/app.css', '/js/app.js', '/js/sfu.js', '/js/audio.js', '/js/mic.js', '/js/cards.js', '/css/cards.css', '/favicon.svg', '/manifest.webmanifest', '/icons/icon-192.png'];
+const CACHE = 'majlis-v4';
+const SHELL = ['/', '/css/app.css', '/js/app.js', '/js/sfu.js', '/js/audio.js', '/js/mic.js', '/js/cards.js', '/css/cards.css', '/css/motion.css', '/favicon.svg', '/manifest.webmanifest', '/icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
   self.skipWaiting();

@@ -1,0 +1,70 @@
+/* Motion: quick, light touches. All of it is off for people who turn motion down on their device. */
+@media (prefers-reduced-motion: no-preference) {
+
+/* 1. The ring around whoever is talking grows with how loud they are (--lvl is 0 to 1, set from the audio). */
+.tile .avatar, .mini .avatar { transition: box-shadow .09s linear; }
+.tile.speaking .avatar { box-shadow: 0 0 0 3px var(--tile), 0 0 0 calc(5px + var(--lvl, 0) * 9px) color-mix(in srgb, var(--accent) calc(100% - var(--lvl, 0) * 45%), transparent); }
+.mini.speaking .avatar { box-shadow: 0 0 0 calc(2px + var(--lvl, 0) * 3px) var(--accent); }
+
+/* 2. Someone comes in: they pop in. Someone leaves: they shrink away. */
+.pin { animation: m-pin .45s cubic-bezier(.2, 1.6, .4, 1) both; }
+@keyframes m-pin { from { transform: scale(.3); opacity: 0; } }
+.pout { animation: m-pout .3s ease-in both; pointer-events: none; }
+@keyframes m-pout { to { transform: scale(.3) rotate(-12deg); opacity: 0; } }
+
+/* 3. Going into a room, or back to the list: the page slides in. */
+.m-slide { animation: m-slide .4s cubic-bezier(.3, 1, .4, 1) both; }
+@keyframes m-slide { from { transform: translateX(-28px); opacity: 0; } }
+
+/* 4. A person's card flips in when you tap them. */
+.popover.m-flip { animation: m-flip .5s cubic-bezier(.3, 1.3, .5, 1) both; transform-origin: 50% 0; }
+@keyframes m-flip { from { transform: perspective(700px) rotateY(-80deg) scale(.8); opacity: 0; } }
+
+/* 5. The mic button shakes when you mute and bumps when you unmute (played from app.js, toggleMute). */
+
+/* 6. Buttons press in under your finger. */
+.btn, .icon-btn, .room, .lobby-room, .lobby-new, .new-room, .tile { transition: transform .08s ease, background .15s, border-color .15s, box-shadow .15s; }
+.btn:active, .icon-btn:active, .lobby-new:active, .new-room:active { transform: scale(.95); }
+.room:active, .lobby-room:active { transform: scale(.98); }
+.tile:active { transform: scale(.97); }
+
+/* 8. Windows rise from below, with the page behind blurred. */
+dialog[open] { animation: m-rise .35s cubic-bezier(.3, 1.25, .4, 1) both; }
+dialog[open]::backdrop { animation: m-fade .3s both; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+@keyframes m-rise { from { transform: translateY(40px) scale(.97); opacity: 0; } }
+@keyframes m-fade { from { opacity: 0; } }
+.lightbox[open] { animation: m-fade .25s both; }
+
+/* 9. A new message slides up into the chat. */
+.msg.newm { animation: m-up .35s cubic-bezier(.3, 1.3, .4, 1) both; }
+@keyframes m-up { from { transform: translateY(18px); opacity: 0; } }
+
+/* 11. A message that mentions you gets a gold shine. */
+.msg.shine::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(100deg, transparent 35%, rgba(251, 191, 36, .45) 50%, transparent 65%) no-repeat;
+  background-size: 250% 100%; background-position: 130% 0; animation: m-shine 1.1s .2s ease-out both;
+}
+@keyframes m-shine { to { background-position: -30% 0; } }
+.msg.shine { animation: m-up .35s cubic-bezier(.3, 1.3, .4, 1) both, m-glow 1.6s .2s ease-out; }
+@keyframes m-glow { 0% { box-shadow: inset 3px 0 0 #fbbf24, 0 0 0 0 rgba(251, 191, 36, .5); } 100% { box-shadow: inset 3px 0 0 #fbbf24, 0 0 0 12px rgba(251, 191, 36, 0); } }
+
+/* 13. Card bars fill up from empty (not in Saud's editor, where the card redraws on every key). */
+.pc .pc-sb u { animation: m-fill 1s cubic-bezier(.3, 1, .4, 1) both; }
+.pc .pc-sb:nth-child(2) u { animation-delay: .1s; }
+.pc .pc-sb:nth-child(3) u { animation-delay: .2s; }
+.pc .pc-sb:nth-child(4) u { animation-delay: .3s; }
+.pc .pc-sb:nth-child(5) u { animation-delay: .4s; }
+@keyframes m-fill { from { width: 0; } }
+.adm-pv .pc .pc-sb u { animation: none; }
+}
+
+/* 10. Someone typing: three bouncing dots (these stay, they're how you know). */
+.tdots { display: inline-flex; gap: 3px; margin-inline-end: 6px; vertical-align: middle; }
+.tdots i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .5; }
+@media (prefers-reduced-motion: no-preference) {
+  .tdots i { animation: m-dot 1.1s infinite; }
+  .tdots i:nth-child(2) { animation-delay: .15s; }
+  .tdots i:nth-child(3) { animation-delay: .3s; }
+  @keyframes m-dot { 0%, 60%, 100% { transform: none; opacity: .45; } 30% { transform: translateY(-4px); opacity: 1; } }
+}
