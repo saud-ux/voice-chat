@@ -2,6 +2,7 @@ import { SfuConnection } from './sfu.js';
 import { AudioEngine } from './audio.js';
 import { openMic, aiNoiseSupported } from './mic.js';
 import { WatchParty, parseYouTube } from './watch.js';
+import { VoiceRecorder, canRecord, voiceHtml, toggleVoice, rebindVoice, fmtDur } from './voice-note.js';
 
 // ---------------------------------------------------------------------------
 // State
@@ -71,12 +72,17 @@ const S = {
   pulled: new Map(), // key -> { mid, kind, uid }
   failed: new Map(), // key -> retry-after timestamp
   screenVideo: new Map(), // uid -> MediaStreamTrack
+  camStream: null, // my camera
+  camTx: null,
+  camTrack: null, // the name others pull it by
+  camVideo: new Map(), // uid -> their camera track
   conv: 'room', // which chat is open: the room's, or "dm:<person id>"
   chats: new Map(), // conversation -> messages (loaded ones)
   dms: new Map(), // person id -> { name, ts, unread }
   people: new Map(), // everyone who has used the site: id -> name
   roomUnread: 0,
   replyTo: null,
+  editing: null, // my message being edited
   typing: new Map(), // "<conversation>|<uid>" -> { name, until, ch }
   admin: false,
   adminKey: store.get('adminKey', null),
@@ -204,6 +210,7 @@ function mediaInfo() {
     sessionId: S.pub?.sessionId || null,
     mic: S.micTx ? 'mic' : null,
     screen: S.screenTracks,
+    cam: S.camTrack,
   };
 }
 
@@ -284,6 +291,7 @@ function onServer(m) {
       break;
     case 'notice':
       if (m.code === 'too_many_rooms') toast('فيه غرف مؤقتة كثير. ادخلوا وحدة منها أو انتظروا تنحذف.', { error: true });
+      if (m.code === 'queue_full') toast('قائمة الفيديوهات مليانة (٢٥).', { error: true });
       break;
     case 'auth':
       if (m.ok && !S.admin) toast('هلا بصاحب المجلس 👑 عندك صلاحيات المشرف.');
@@ -448,6 +456,8 @@ async function leaveRoom({ silent = false } = {}) {
   const wasIn = S.room;
   S.room = null;
   if (S.screenStream) stopShare({ notify: false });
+  if (S.camStream) stopCam({ notify: false });
+  S.camVideo.clear();
   send({ t: 'leave' });
   S.pub?.close();
   S.sub?.close();
@@ -465,6 +475,7 @@ async function leaveRoom({ silent = false } = {}) {
   audio.removeAll();
   screenCards.forEach((c) => c.el.remove());
   screenCards.clear();
+  if (recorder && recCh === 'room') cancelRecording();
   S.chats.delete('room');
   S.roomUnread = 0;
   S.typing.clear();
@@ -500,6 +511,8 @@ function wantedTracks() {
   for (const m of membersIn(S.room)) {
     if (m.id === S.me.id || !m.sessionId) continue;
     if (m.mic && !m.fmute) want.set(`${m.sessionId}/${m.mic}`, { kind: 'mic', uid: m.id, sessionId: m.sessionId, trackName: m.mic });
+    // Cameras show in small tiles: the half-size copy is plenty, and light on everyone's internet.
+    if (m.cam) want.set(`${m.sessionId}/${m.cam}`, { kind: 'cam', uid: m.id, sessionId: m.sessionId, trackName: m.cam, simulcast: true, rid: 'h' });
     if (m.screen && S.watching.has(m.id)) {
       want.set(`${m.sessionId}/${m.screen.video}`, { kind: 'screen', uid: m.id, sessionId: m.sessionId, trackName: m.screen.video, simulcast: Boolean(m.screen.sim) });
       if (m.screen.audio) {
@@ -562,7 +575,7 @@ async function reconcileOnce() {
   // Reserve the keys so a parallel pass does not pull them twice.
   add.forEach(([k, w]) => S.pulled.set(k, { mid: null, ...w }));
   const results = await sub
-    .pull(add.map(([k, w]) => ({ sessionId: w.sessionId, trackName: w.trackName, simulcast: w.simulcast, onTrack: (track) => attachTrack(k, w, track) })))
+    .pull(add.map(([k, w]) => ({ sessionId: w.sessionId, trackName: w.trackName, simulcast: w.simulcast, rid: w.rid, onTrack: (track) => attachTrack(k, w, track) })))
     .catch((err) => {
       console.warn('pull', err);
       return add.map(() => ({ ok: false }));
@@ -584,6 +597,9 @@ function attachTrack(key, w, track) {
   if (w.kind === 'screen') {
     S.screenVideo.set(w.uid, track);
     renderScreens();
+  } else if (w.kind === 'cam') {
+    S.camVideo.set(w.uid, track);
+    renderStage();
   } else {
     audio.addRemote(key, track, volumeFor(w.uid));
   }
@@ -593,6 +609,9 @@ function detachTrack(key, p) {
   if (p.kind === 'screen') {
     S.screenVideo.delete(p.uid);
     renderScreens();
+  } else if (p.kind === 'cam') {
+    S.camVideo.delete(p.uid);
+    renderStage();
   } else {
     audio.removeRemote(key);
   }
@@ -733,7 +752,81 @@ function stopShare({ notify = true } = {}) {
   S.screenStream = null;
   S.screenTx = null;
   S.screenTracks = null;
-  if (tx && S.pub) S.pub.unpublish(tx).catch(() => {});
+  unpublishTx(tx);
+  if (notify) send({ t: 'media', ...mediaInfo() });
+  render();
+}
+
+// Stop sending some tracks. If nothing else would be left, start a fresh connection instead:
+// browsers refuse to renegotiate a connection with every track closed.
+function unpublishTx(tx) {
+  const pub = S.pub;
+  if (!tx || !pub) return;
+  const others = pub.pc.getTransceivers().filter((t) => t.mid && !tx.includes(t) && t.direction !== 'stopped' && t.currentDirection !== 'stopped');
+  if (!others.length) {
+    const fresh = new SfuConnection(pub.pc.getConfiguration().iceServers);
+    watchConnection(fresh);
+    S.pub = fresh;
+    pub.close();
+    return;
+  }
+  pub.unpublish(tx).catch(() => {});
+}
+
+// Camera ---------------------------------------------------------------------
+async function startCam() {
+  if (!S.room || !S.pub || S.camStream || camStarting) return;
+  camStarting = true;
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 }, facingMode: 'user' },
+    });
+  } catch (err) {
+    camStarting = false;
+    toast(err.name === 'NotAllowedError'
+      ? 'ما سمحت للكاميرا. تقدر تسمح لها من إعدادات المتصفح.'
+      : 'ما قدرنا نشغّل الكاميرا.', { error: true });
+    return;
+  }
+  const track = stream.getVideoTracks()[0];
+  try { track.contentHint = 'motion'; } catch {}
+  const name = `cam-${Date.now().toString(36)}`;
+  // Three sizes, like screen share: each viewer gets the one their connection can take.
+  const encodings = [
+    { rid: 'f', scaleResolutionDownBy: 1, maxBitrate: 1_500_000, maxFramerate: 30 },
+    { rid: 'h', scaleResolutionDownBy: 2, maxBitrate: 500_000, maxFramerate: 30 },
+    { rid: 'q', scaleResolutionDownBy: 4, maxBitrate: 150_000, maxFramerate: 15 },
+  ];
+  try {
+    if (!S.room || !S.pub) throw new Error('left');
+    S.camStream = stream;
+    S.camTx = await S.pub.publish([{ track, name, encodings }]);
+    S.camTrack = name;
+    track.addEventListener('ended', () => stopCam());
+    send({ t: 'media', ...mediaInfo() });
+  } catch (err) {
+    console.warn('camera', err);
+    stream.getTracks().forEach((t) => t.stop());
+    S.camStream = null;
+    S.camTx = null;
+    S.camTrack = null;
+    if (S.room) toast('ما قدرنا نشغّل الكاميرا.', { error: true });
+  } finally {
+    camStarting = false;
+    render();
+  }
+}
+let camStarting = false;
+
+function stopCam({ notify = true } = {}) {
+  if (!S.camStream) return;
+  const tx = S.camTx;
+  S.camStream.getTracks().forEach((t) => t.stop());
+  S.camStream = null;
+  S.camTx = null;
+  S.camTrack = null;
+  unpublishTx(tx);
   if (notify) send({ t: 'media', ...mediaInfo() });
   render();
 }
@@ -798,6 +891,9 @@ function renderStage() {
   if (!S.room) {
     head.innerHTML = `<h2>${icon('users')}<span>اختر غرفة</span></h2>`;
     tiles.innerHTML = '';
+    tileEls.clear();
+    camEls.forEach((c) => { c.video.srcObject = null; });
+    camEls.clear();
     lobby.innerHTML = `<p class="lobby-intro">اضغط على أي غرفة عشان تدخلها وتسولف مع اللي فيها.</p>` + S.rooms
       .map((r) => {
         const ms = membersIn(r.id);
@@ -825,19 +921,66 @@ function renderStage() {
 
   // Me first, then everyone else.
   const ordered = [...ms].sort((a, b) => (a.id === S.me.id ? -1 : b.id === S.me.id ? 1 : 0));
-  tiles.innerHTML = ordered
-    .map((m) => {
-      const self = m.id === S.me.id;
-      const vol = volumeFor(m.id);
-      const volNote = !self && vol !== 1 ? `<span class="tile-vol">${S.localMutes[m.id] ? 'مكتوم' : `${num(Math.round(vol * 100))}٪`}</span>` : '';
-      return `<button type="button" class="tile${self ? ' self' : ''}${S.speaking.has(m.id) ? ' speaking' : ''}" data-uid="${esc(m.id)}" data-speak="${esc(m.id)}" ${self ? 'tabindex="-1"' : `aria-label="صوت ${esc(m.name)}"`}>
-        <span class="tile-badges">${memberStatusIcons(m)}</span>${volNote}
+  // Tiles are kept between renders so camera videos keep playing without a flicker.
+  const ids = new Set(ordered.map((m) => m.id));
+  for (const [uid, t] of tileEls) if (!ids.has(uid)) { t.el.remove(); tileEls.delete(uid); }
+  for (const [uid, c] of camEls) if (!ids.has(uid)) { c.video.srcObject = null; camEls.delete(uid); }
+  [...tiles.children].forEach((el) => { if (![...tileEls.values()].some((t) => t.el === el)) el.remove(); });
+  ordered.forEach((m, i) => {
+    const self = m.id === S.me.id;
+    const video = camVideoFor(m);
+    const vol = volumeFor(m.id);
+    const volNote = !self && vol !== 1 ? `<span class="tile-vol">${S.localMutes[m.id] ? 'مكتوم' : `${num(Math.round(vol * 100))}٪`}</span>` : '';
+    const body = `<span class="tile-badges">${memberStatusIcons(m)}</span>${volNote}
         ${avatar(m, 64)}
         <span class="tile-name">${esc(m.name)}${crown(m)}${self ? ' (أنت)' : ''}</span>
-        ${m.status ? `<span class="tile-status">${esc(m.status)}</span>` : ''}
-      </button>`;
-    })
-    .join('');
+        ${m.status ? `<span class="tile-status">${esc(m.status)}</span>` : ''}`;
+    let t = tileEls.get(m.id);
+    if (!t) {
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.dataset.uid = m.id;
+      el.dataset.speak = m.id;
+      el.innerHTML = '<div class="tile-cam"></div><div class="tile-body"></div>';
+      t = { el, body: null };
+      tileEls.set(m.id, t);
+    }
+    const { el } = t;
+    el.className = `tile${self ? ' self' : ''}${S.speaking.has(m.id) ? ' speaking' : ''}${video ? ' has-cam' : ''}`;
+    if (self) { el.tabIndex = -1; el.removeAttribute('aria-label'); } else { el.removeAttribute('tabindex'); el.setAttribute('aria-label', `صوت ${m.name}`); }
+    if (t.body !== body) { t.body = body; el.lastElementChild.innerHTML = body; }
+    const slot = el.firstElementChild;
+    if (video && video.parentNode !== slot) { slot.replaceChildren(video); video.play().catch(() => {}); }
+    if (!video && slot.firstChild) slot.replaceChildren();
+    if (tiles.children[i] !== el) {
+      tiles.insertBefore(el, tiles.children[i] || null);
+      video?.play().catch(() => {});
+    }
+  });
+}
+
+const tileEls = new Map(); // uid -> { el, body }
+const camEls = new Map(); // uid -> { video, track }
+function camVideoFor(m) {
+  const self = m.id === S.me.id;
+  const track = self ? S.camStream?.getVideoTracks()[0] : m.cam ? S.camVideo.get(m.id) : null;
+  let c = camEls.get(m.id);
+  if (!track) {
+    if (c) { c.video.srcObject = null; camEls.delete(m.id); }
+    return null;
+  }
+  if (!c || c.track !== track) {
+    const video = c?.video || document.createElement('video');
+    video.autoplay = true;
+    video.playsInline = true;
+    video.muted = true;
+    video.classList.toggle('mirror', self);
+    video.srcObject = new MediaStream([track]);
+    video.play().catch(() => {});
+    c = { video, track };
+    camEls.set(m.id, c);
+  }
+  return c.video;
 }
 
 // Screen cards keep their <video> element between renders.
@@ -925,6 +1068,15 @@ function renderBar() {
   share.querySelector('span').textContent = sharing ? 'أوقف المشاركة' : 'شارك شاشتك';
 
   $('watchBtn').hidden = !inRoom;
+
+  const cam = $('camBtn');
+  const camOn = Boolean(S.camStream);
+  cam.hidden = !navigator.mediaDevices?.getUserMedia;
+  cam.className = `btn${camOn ? ' on' : ''}`;
+  cam.setAttribute('aria-pressed', String(camOn));
+  cam.querySelector('use').setAttribute('href', camOn ? '#i-cam' : '#i-cam-off');
+  cam.querySelector('span').textContent = 'الكاميرا';
+  cam.title = camOn ? 'أوقف الكاميرا' : 'شغّل الكاميرا';
 }
 
 function renderNet() {
@@ -935,7 +1087,7 @@ function renderNet() {
 
 // Chat -----------------------------------------------------------------------
 const nearBottom = (box) => box.scrollHeight - box.scrollTop - box.clientHeight < 80;
-const snippet = (m) => [m.text, m.img ? '📷 صورة' : ''].filter(Boolean).join(' · ');
+const snippet = (m) => [m.text, m.img ? '📷 صورة' : '', m.voice ? '🎤 رسالة صوتية' : ''].filter(Boolean).join(' · ');
 
 // "@name" becomes a highlighted chip; the server already decided who was mentioned.
 function withMentions(html, msg) {
@@ -968,12 +1120,13 @@ function msgHtml(msg, prev) {
     <button type="button" data-emojis aria-label="تفاعل" title="تفاعل">😀</button>
     <span class="emoji-row">${REACTIONS.map((e) => `<button type="button" data-react="${e}" aria-label="تفاعل ${e}">${e}</button>`).join('')}</span>
     <button type="button" data-reply aria-label="رد" title="رد">${icon('reply')}</button>
+    ${mine && !msg.voice ? `<button type="button" data-edit aria-label="عدّل" title="عدّل">${icon('edit')}</button>` : ''}
     ${canDel ? `<button type="button" data-del aria-label="احذف" title="${mine ? 'احذف' : 'احذفها (مشرف)'}">${icon('trash')}</button>` : ''}</div>`;
   return `<div class="msg${cont ? ' cont' : ''}${mine ? ' mine' : ''}${mentioned ? ' mentioned' : ''}" data-mid="${esc(msg.id)}">
     ${avatar({ id: msg.uid, name: msg.name }, 36)}
     <div class="msg-body">
-      <div class="msg-meta"><b>${esc(msg.name)}</b><time>${timeOf(msg.ts)}</time></div>
-      ${reply}${msg.text ? `<p>${withMentions(linkify(msg.text), msg)}</p>` : ''}${img}${reacts}
+      <div class="msg-meta"><b>${esc(msg.name)}</b><time>${timeOf(msg.ts)}</time>${msg.edited ? '<span class="edited">(معدّلة)</span>' : ''}</div>
+      ${reply}${msg.text ? `<p>${withMentions(linkify(msg.text), msg)}</p>` : ''}${img}${msg.voice ? voiceHtml(msg.voice, icon) : ''}${reacts}
     </div>
     ${actions}
   </div>`;
@@ -996,6 +1149,7 @@ function renderChat({ keepScroll = false } = {}) {
   input.disabled = !ok;
   $('imgInput').disabled = !ok;
   $('attachBtn').classList.toggle('disabled', !ok);
+  $('voiceBtn').disabled = !ok;
   input.placeholder = peer ? `اكتب لـ ${personName(peer)}…` : S.room ? 'اكتب رسالة… (@ عشان تمنشن أحد)' : 'ادخل غرفة عشان تكتب';
   if (!peer && !S.room) {
     box.innerHTML = '<p class="chat-empty">ادخل غرفة عشان تشوف دردشتها وتكتب فيها.</p>';
@@ -1009,6 +1163,7 @@ function renderChat({ keepScroll = false } = {}) {
     box.innerHTML = S.chat.map((m, i) => msgHtml(m, S.chat[i - 1])).join('');
     box.scrollTop = stick ? box.scrollHeight : top;
   }
+  rebindVoice(box);
   renderTyping();
   renderUnread();
 }
@@ -1076,6 +1231,8 @@ function updateChat(ch, msg) {
   const box = $('msgs');
   const stick = nearBottom(box);
   el.outerHTML = msgHtml(msg, list[i - 1]);
+  rebindVoice(box);
+  if (S.editing?.id === msg.id) S.editing = msg;
   if (stick) box.scrollTop = box.scrollHeight;
 }
 
@@ -1084,7 +1241,7 @@ function removeChat(ch, id) {
   if (!list || !list.some((m) => m.id === id)) return;
   S.chats.set(ch, list.filter((m) => m.id !== id));
   if (S.conv !== ch) return;
-  if (S.replyTo?.id === id) clearReply();
+  if (S.replyTo?.id === id || S.editing?.id === id) clearReply();
   renderChat({ keepScroll: true });
 }
 
@@ -1239,7 +1396,9 @@ $('msgs').addEventListener('mouseleave', (e) => {
 function startReply(id) {
   const msg = S.chat.find((m) => m.id === id);
   if (!msg) return;
+  if (S.editing) clearReply();
   S.replyTo = msg;
+  $('replyIcon').setAttribute('href', '#i-reply');
   $('replyName').textContent = `رد على ${msg.name}`;
   $('replySnippet').textContent = snippet(msg);
   $('replyBar').hidden = false;
@@ -1249,7 +1408,35 @@ function startReply(id) {
 
 function clearReply() {
   S.replyTo = null;
+  if (S.editing) {
+    S.editing = null;
+    $('chatInput').value = '';
+  }
   $('replyBar').hidden = true;
+}
+
+// Editing my own message: its words go into the box, Enter saves.
+function startEdit(id) {
+  const msg = S.chat.find((m) => m.id === id && m.uid === S.me.id);
+  if (!msg || msg.voice) return;
+  clearReply();
+  S.editing = msg;
+  $('replyIcon').setAttribute('href', '#i-edit');
+  $('replyName').textContent = 'تعديل رسالتك';
+  $('replySnippet').textContent = snippet(msg);
+  $('replyBar').hidden = false;
+  const input = $('chatInput');
+  input.value = msg.text || '';
+  if (matchMedia('(max-width: 900px)').matches) setTab('chat');
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
+}
+
+function saveEdit() {
+  const msg = S.editing;
+  const text = $('chatInput').value.trim();
+  if (msg && text !== (msg.text || '') && (text || msg.img)) send({ t: 'chat-edit', ch: S.conv, id: msg.id, text });
+  clearReply();
 }
 
 function jumpTo(id) {
@@ -1286,6 +1473,17 @@ async function prepareImage(file) {
   return { blob, w, h };
 }
 
+async function uploadFile(blob, ch, kind) {
+  const q = new URLSearchParams({ uid: S.me.id, ch, ...(kind ? { kind } : {}) });
+  const res = await fetch(`/api/img?${q}`, {
+    method: 'POST',
+    headers: { 'content-type': blob.type || 'application/octet-stream' },
+    body: blob,
+  });
+  if (!res.ok) throw new Error(`upload ${res.status}`);
+  return (await res.json()).id;
+}
+
 let uploading = false;
 async function sendImage(file) {
   if (!canWrite() || !file || uploading) return;
@@ -1296,13 +1494,8 @@ async function sendImage(file) {
     const { blob, w, h } = await prepareImage(file);
     if (!blob || blob.size > IMG_MAX) { toast('الصورة كبيرة مرة.', { error: true }); return; }
     const ch = S.conv;
-    const res = await fetch(`/api/img?uid=${encodeURIComponent(S.me.id)}&ch=${encodeURIComponent(ch)}`, {
-      method: 'POST',
-      headers: { 'content-type': blob.type || 'application/octet-stream' },
-      body: blob,
-    });
-    if (!res.ok) throw new Error(`upload ${res.status}`);
-    const { id } = await res.json();
+    if (S.editing) clearReply();
+    const id = await uploadFile(blob, ch);
     const input = $('chatInput');
     send({ t: 'chat', ch, text: input.value.trim(), img: { id, w, h }, replyTo: S.replyTo?.id });
     input.value = '';
@@ -1315,6 +1508,91 @@ async function sendImage(file) {
     uploading = false;
   }
 }
+
+// Voice messages ---------------------------------------------------------------
+let recorder = null;
+let recCh = null;
+async function startRecording() {
+  if (recorder || !canWrite()) return;
+  if (!canRecord()) { toast('متصفحك ما يقدر يسجّل صوت.', { error: true }); return; }
+  audio.ensure();
+  let stream;
+  const live = S.mic?.track?.readyState === 'live' ? S.mic.track : null;
+  if (live) {
+    // In a call: record the same cleaned-up mic everyone hears, even if it's muted for the call.
+    const t = live.clone();
+    t.enabled = true;
+    stream = new MediaStream([t]);
+  } else {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    } catch {
+      toast('ما قدرنا نشغّل المايك عشان التسجيل. اسمح للمايك من إعدادات المتصفح.', { error: true });
+      return;
+    }
+  }
+  if (S.editing) clearReply();
+  const wave = $('recWave');
+  wave.innerHTML = '';
+  $('recTime').textContent = '0:00';
+  recCh = S.conv;
+  recorder = new VoiceRecorder({
+    ctx: audio.ctx,
+    onTick: (sec, level) => {
+      $('recTime').textContent = fmtDur(sec);
+      wave.insertAdjacentHTML('beforeend', `<i style="height:${Math.round(12 + level * 88)}%"></i>`);
+      while (wave.childElementCount > 70) wave.firstElementChild.remove();
+    },
+    onLimit: () => sendRecording(),
+  });
+  try {
+    recorder.start(stream, true);
+  } catch (err) {
+    console.warn('record', err);
+    stream.getTracks().forEach((t) => t.stop());
+    recorder = null;
+    toast('ما قدرنا نبدأ التسجيل.', { error: true });
+    return;
+  }
+  $('chatForm').classList.add('recording');
+  $('recBar').hidden = false;
+}
+
+function endRecordingUi() {
+  $('chatForm').classList.remove('recording');
+  $('recBar').hidden = true;
+}
+
+function cancelRecording() {
+  recorder?.cancel();
+  recorder = null;
+  endRecordingUi();
+}
+
+async function sendRecording() {
+  const r = recorder;
+  if (!r) return;
+  recorder = null;
+  endRecordingUi();
+  const ch = recCh;
+  const { blob, dur, peaks } = await r.stop();
+  if (dur < 0.8 || !blob.size) { toast('التسجيل قصير مرة.'); return; }
+  if (blob.size > IMG_MAX) { toast('التسجيل كبير مرة.', { error: true }); return; }
+  const t = toast('يرسل الرسالة الصوتية…', { ms: 0 });
+  try {
+    const id = await uploadFile(blob, ch, 'voice');
+    send({ t: 'chat', ch, voice: { id, dur, peaks }, replyTo: S.conv === ch ? S.replyTo?.id : undefined });
+    if (S.conv === ch) clearReply();
+  } catch (err) {
+    console.warn('voice', err);
+    toast('ما قدرنا نرسل الرسالة الصوتية. جرّب مرة ثانية.', { error: true });
+  } finally {
+    t.remove();
+  }
+}
+$('voiceBtn').hidden = !canRecord();
+$('voiceBtn').addEventListener('click', startRecording);
+$('recCancel').addEventListener('click', cancelRecording);
 
 function openLightbox(id) {
   const img = $('lightboxImg');
@@ -1788,6 +2066,15 @@ document.addEventListener('click', (e) => {
   const react = e.target.closest('[data-react]');
   if (react) { send({ t: 'react', ch: S.conv, id: mid, emoji: react.dataset.react }); closeMsgActions(); return; }
   if (e.target.closest('[data-reply]')) { msgEl.classList.remove('act'); startReply(mid); return; }
+  if (e.target.closest('[data-edit]')) { msgEl.classList.remove('act'); startEdit(mid); return; }
+  const vplay = e.target.closest('[data-voice-play]');
+  if (vplay) { toggleVoice(vplay.closest('.voice'), icon); return; }
+  const vseek = e.target.closest('[data-voice-seek]');
+  if (vseek) {
+    const r = vseek.getBoundingClientRect();
+    toggleVoice(vseek.closest('.voice'), icon, { seekFrac: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) });
+    return;
+  }
   if (e.target.closest('[data-del]')) {
     msgEl.classList.remove('act');
     if (confirm('تحذف الرسالة؟')) send({ t: 'chat-del', ch: S.conv, id: mid });
@@ -1813,6 +2100,7 @@ $('pttBtn').addEventListener('click', () => {
     : 'المايك صار مفتوح');
 });
 $('shareBtn').addEventListener('click', () => (S.screenStream ? stopShare() : startShare()));
+$('camBtn').addEventListener('click', () => (S.camStream ? stopCam() : startCam()));
 $('leaveBtn').addEventListener('click', () => leaveRoom());
 $('settingsBtn').addEventListener('click', openSettings);
 
@@ -1823,6 +2111,8 @@ hold.addEventListener('contextmenu', (e) => e.preventDefault());
 
 $('chatForm').addEventListener('submit', (e) => {
   e.preventDefault();
+  if (recorder) { sendRecording(); return; }
+  if (S.editing) { saveEdit(); return; }
   const input = $('chatInput');
   const text = input.value.trim();
   if (!text || !canWrite()) return;
@@ -1833,7 +2123,9 @@ $('chatForm').addEventListener('submit', (e) => {
 });
 $('chatInput').addEventListener('input', () => { noteTyping(); updateMention(); });
 $('chatInput').addEventListener('click', updateMention);
-$('chatInput').addEventListener('blur', () => setTimeout(hideMention, 150));
+// Close the suggestions when leaving the box (a moment later, so a tap on one still counts),
+// unless the person came straight back to it.
+$('chatInput').addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== $('chatInput')) hideMention(); }, 150));
 $('chatInput').addEventListener('keydown', (e) => {
   if (mention.items.length) {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -1846,7 +2138,12 @@ $('chatInput').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pickMention(mention.i); return; }
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); hideMention(); return; }
   }
-  if (e.key === 'Escape' && S.replyTo) { e.stopPropagation(); clearReply(); }
+  if (e.key === 'Escape' && (S.replyTo || S.editing)) { e.stopPropagation(); clearReply(); }
+  // Up arrow in an empty box edits my last message.
+  if (e.key === 'ArrowUp' && !e.target.value && !S.editing) {
+    const last = [...S.chat].reverse().find((m) => m.uid === S.me.id && !m.voice);
+    if (last) { e.preventDefault(); startEdit(last.id); }
+  }
 });
 $('replyCancel').addEventListener('click', clearReply);
 $('imgInput').addEventListener('change', (e) => {
@@ -1890,6 +2187,7 @@ $('roomForm').addEventListener('submit', () => {
 $('watchBtn').addEventListener('click', () => {
   if (!S.room) return;
   $('watchUrl').value = '';
+  $('watchSubmit').textContent = watch.state ? 'أضفه للقائمة' : 'شغّله للكل';
   $('watchDlg').showModal();
   $('watchUrl').focus();
 });
@@ -1901,7 +2199,8 @@ $('watchForm').addEventListener('submit', (e) => {
     return;
   }
   audio.ensure();
-  watch.load(v.videoId, v.start);
+  watch.add(v.videoId, v.start);
+  if (watch.state) toast('انضاف للقائمة. يشتغل بعد اللي قبله.');
 });
 
 document.addEventListener('visibilitychange', () => {

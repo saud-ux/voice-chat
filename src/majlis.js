@@ -40,7 +40,10 @@ const dim = (v) => {
   const n = Math.round(Number(v));
   return n > 0 && n <= 20000 ? n : null;
 };
-const snippet = (m) => cut([m.text, m.img ? '📷 صورة' : ''].filter(Boolean).join(' · '), 90);
+const snippet = (m) => cut([m.text, m.img ? '📷 صورة' : '', m.voice ? '🎤 رسالة صوتية' : ''].filter(Boolean).join(' · '), 90);
+// Pictures and voice messages are stored the same way; these are the stored file ids a message uses.
+const filesOf = (m) => [m.img?.id, m.voice?.id].filter(Boolean);
+const VOICE_MAX_SEC = 120;
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const json = (data, status = 200) =>
@@ -51,6 +54,13 @@ function sniffImage(b) {
   if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'image/png';
   if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x38) return 'image/gif';
   if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return 'image/webp';
+  return null;
+}
+
+function sniffAudio(b) {
+  if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return 'audio/webm';
+  if (b[4] === 0x66 && b[5] === 0x74 && b[6] === 0x79 && b[7] === 0x70) return 'audio/mp4'; // "ftyp"
+  if (b[0] === 0x4f && b[1] === 0x67 && b[2] === 0x67 && b[3] === 0x53) return 'audio/ogg';
   return null;
 }
 
@@ -81,7 +91,7 @@ export class Majlis extends DurableObject {
     const url = new URL(request.url);
     if (url.pathname === '/api/img' && request.method === 'POST') return this.uploadImage(request, url);
     const img = url.pathname.match(/^\/api\/img\/([0-9a-f-]{36})$/);
-    if (img) return this.serveImage(img[1]);
+    if (img) return this.serveImage(img[1], request);
     if (url.pathname !== '/ws') return json({ error: 'not_found' }, 404);
 
     const id = cleanId(url.searchParams.get('id'));
@@ -103,7 +113,7 @@ export class Majlis extends DurableObject {
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({
-      id, name, status: cleanStatus(url.searchParams.get('status')), room: null, sessionId: null, mic: null, screen: null,
+      id, name, status: cleanStatus(url.searchParams.get('status')), room: null, sessionId: null, mic: null, screen: null, cam: null,
       muted: false, deaf: false, admin: false, fmute: Boolean(fmute[id]), since: Date.now(), gone: false,
     });
     await this.rememberPerson(id, name);
@@ -143,7 +153,7 @@ export class Majlis extends DurableObject {
   members() {
     return this.live().map((a) => ({
       id: a.id, name: a.name, status: a.status || '', room: a.room, sessionId: a.sessionId, mic: a.mic,
-      screen: a.screen, muted: a.muted, deaf: a.deaf, admin: Boolean(a.admin), fmute: Boolean(a.fmute),
+      screen: a.screen, cam: a.cam || null, muted: a.muted, deaf: a.deaf, admin: Boolean(a.admin), fmute: Boolean(a.fmute),
     }));
   }
 
@@ -237,7 +247,7 @@ export class Majlis extends DurableObject {
       await this.store.put('temprooms', keep);
       for (const r of gone) {
         const list = (await this.store.get(`chat:${r.id}`)) || [];
-        for (const msg of list) if (msg.img) await this.deleteImage(msg.img.id);
+        for (const msg of list) for (const f of filesOf(msg)) await this.deleteImage(f);
         await this.store.delete([`chat:${r.id}`, `watch:${r.id}`]);
       }
       await this.broadcastRooms();
@@ -265,7 +275,7 @@ export class Majlis extends DurableObject {
     switch (m.t) {
       case 'join': await this.join(ws, a, m); break;
       case 'leave': {
-        Object.assign(a, { room: null, sessionId: null, mic: null, screen: null });
+        Object.assign(a, { room: null, sessionId: null, mic: null, screen: null, cam: null });
         ws.serializeAttachment(a);
         this.broadcastMembers();
         await this.tidyRooms();
@@ -276,6 +286,7 @@ export class Majlis extends DurableObject {
         a.sessionId = cleanSession(m.sessionId);
         a.mic = cleanTrack(m.mic);
         a.screen = this.cleanScreen(m.screen);
+        a.cam = cleanTrack(m.cam);
         ws.serializeAttachment(a);
         this.broadcastMembers();
         break;
@@ -309,6 +320,7 @@ export class Majlis extends DurableObject {
       }
       case 'chat': await this.chat(a, m); break;
       case 'chat-del': await this.deleteMessage(a, m); break;
+      case 'chat-edit': await this.editMessage(a, m); break;
       case 'react': await this.react(a, m); break;
       case 'open': await this.openConversation(ws, a, m); break;
       case 'dm-read': {
@@ -354,6 +366,7 @@ export class Majlis extends DurableObject {
     a.sessionId = cleanSession(m.sessionId);
     a.mic = cleanTrack(m.mic);
     a.screen = this.cleanScreen(m.screen);
+    a.cam = cleanTrack(m.cam);
     a.muted = Boolean(m.muted);
     a.deaf = Boolean(m.deaf);
     ws.serializeAttachment(a);
@@ -424,7 +437,7 @@ export class Majlis extends DurableObject {
       await this.store.put('kicks', kicks);
       for (const t of targets) {
         if (!t.a.room) continue;
-        Object.assign(t.a, { room: null, sessionId: null, mic: null, screen: null });
+        Object.assign(t.a, { room: null, sessionId: null, mic: null, screen: null, cam: null });
         t.ws.serializeAttachment(t.a);
         this.send(t.ws, { t: 'kicked', room, by: a.name });
       }
@@ -487,12 +500,28 @@ export class Majlis extends DurableObject {
         img = { id: imgId, w: dim(m.img.w), h: dim(m.img.h) };
       }
     }
-    if (!text && !img) return;
+    let voice = null;
+    const voiceId = !img && cleanUuid(m.voice?.id);
+    if (voiceId) {
+      const meta = await this.store.get(`imgmeta:${voiceId}`);
+      if (meta && meta.kind === 'voice' && meta.uid === a.id && meta.ch === c.key && !meta.used) {
+        meta.used = true;
+        await this.store.put(`imgmeta:${voiceId}`, meta);
+        await this.setPending(voiceId, null);
+        const dur = Math.min(VOICE_MAX_SEC, Math.max(0, Number(m.voice.dur) || 0));
+        const peaks = Array.isArray(m.voice.peaks)
+          ? m.voice.peaks.slice(0, 48).map((v) => Math.max(0, Math.min(9, Math.round(Number(v) || 0))))
+          : [];
+        voice = { id: voiceId, dur: Math.round(dur * 10) / 10, peaks };
+      }
+    }
+    if (!text && !img && !voice) return;
     const list = (await this.store.get(c.key)) || [];
     const msg = { id: crypto.randomUUID(), uid: a.id, name: a.name, text, ts: Date.now() };
     if (img) msg.img = img;
+    if (voice) msg.voice = voice;
     const ref = typeof m.replyTo === 'string' && list.find((x) => x.id === m.replyTo);
-    if (ref) msg.reply = { id: ref.id, uid: ref.uid, name: ref.name, text: cut(ref.text || '', 90), img: Boolean(ref.img) };
+    if (ref) msg.reply = { id: ref.id, uid: ref.uid, name: ref.name, text: cut(ref.text || '', 90), img: Boolean(ref.img), voice: Boolean(ref.voice) };
     if (c.room) {
       const mentions = await this.findMentions(text);
       if (mentions.length) msg.mentions = mentions;
@@ -500,7 +529,7 @@ export class Majlis extends DurableObject {
     list.push(msg);
     const dropped = list.splice(0, Math.max(0, list.length - c.keep));
     await this.store.put(c.key, list);
-    for (const d of dropped) if (d.img) await this.deleteImage(d.img.id);
+    for (const d of dropped) for (const f of filesOf(d)) await this.deleteImage(f);
     this.deliver(c, a, { t: 'chat', msg });
     if (c.room) await this.notifyMentions(a, c, msg);
     else await this.afterDm(a, c, msg);
@@ -515,8 +544,31 @@ export class Majlis extends DurableObject {
     if (i < 0) return;
     const [gone] = list.splice(i, 1);
     await this.store.put(c.key, list);
-    if (gone.img) await this.deleteImage(gone.img.id);
+    for (const f of filesOf(gone)) await this.deleteImage(f);
     this.deliver(c, a, { t: 'chat-del', id: gone.id });
+  }
+
+  // Only your own messages; pictures and voice messages keep their file, only the words change.
+  async editMessage(a, m) {
+    const c = await this.channel(a, m.ch);
+    if (!c) return;
+    const list = (await this.store.get(c.key)) || [];
+    const msg = list.find((x) => x.id === m.id && x.uid === a.id);
+    if (!msg || msg.voice) return;
+    const text = String(m.text ?? '').replace(/\r/g, '').trim().slice(0, 500);
+    if ((!text && !msg.img) || text === msg.text) return;
+    msg.text = text;
+    msg.edited = Date.now();
+    if (c.room) {
+      const mentions = await this.findMentions(text);
+      if (mentions.length) msg.mentions = mentions;
+      else delete msg.mentions;
+    }
+    // Replies quoting it show the new words too.
+    for (const x of list) if (x.reply?.id === msg.id) x.reply.text = cut(text, 90);
+    await this.store.put(c.key, list);
+    this.deliver(c, a, { t: 'chat-update', msg });
+    for (const x of list) if (x.reply?.id === msg.id) this.deliver(c, a, { t: 'chat-update', msg: x });
   }
 
   async react(a, m) {
@@ -624,16 +676,52 @@ export class Majlis extends DurableObject {
   // ---------------------------------------------------------------------------
   // Watching YouTube together
   // ---------------------------------------------------------------------------
+  // A video's title, from YouTube's public oEmbed (no key needed). Null if it can't be had quickly.
+  async ytTitle(videoId) {
+    if (this.env.YT_TITLES === 'off') return null;
+    try {
+      const u = `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}`;
+      const res = await fetch(u, { signal: AbortSignal.timeout(2500) });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return typeof data.title === 'string' ? cut(strip(data.title), 120) : null;
+    } catch {
+      return null;
+    }
+  }
+
   async watch(a, m) {
     if (!a.room) return;
-    const key = `watch:${a.room}`;
-    let st = (await this.store.get(key)) || null;
+    const room = a.room;
+    const key = `watch:${room}`;
     const now = Date.now();
     const pos = cleanPos(m.pos);
-    if (m.op === 'load') {
-      const videoId = cleanYt(m.videoId);
-      if (!videoId) return;
-      st = { videoId, playing: true, pos, at: now, by: a.name };
+    const newKey = () => crypto.randomUUID().slice(0, 8);
+    // Fetching a title takes a moment: do it before reading the state, so nothing changes in between.
+    const videoId = m.op === 'add' || m.op === 'load' ? cleanYt(m.videoId) : null;
+    if ((m.op === 'add' || m.op === 'load') && !videoId) return;
+    const title = videoId ? await this.ytTitle(videoId) : null;
+    if (a.room !== room) return;
+
+    let st = (await this.store.get(key)) || null;
+    const playItem = (item) => ({
+      key: newKey(), videoId: item.videoId, title: item.title, playing: true, pos: item.start || 0, at: now, by: item.by,
+      queue: st?.queue || [],
+    });
+    const advance = () => {
+      const [next, ...rest] = st.queue || [];
+      if (!next) return null;
+      st = { ...st, queue: rest };
+      return playItem(next);
+    };
+
+    if (m.op === 'add') {
+      const item = { qid: newKey(), videoId, start: pos, title, by: a.name };
+      if (!st) st = { ...playItem(item), queue: [] };
+      else if ((st.queue || []).length >= 25) { for (const x of this.socketsOf(a.id)) this.send(x.ws, { t: 'notice', code: 'queue_full' }); return; }
+      else st = { ...st, queue: [...(st.queue || []), item] };
+    } else if (m.op === 'load') {
+      st = playItem({ videoId, start: pos, title, by: a.name });
     } else if (!st) {
       return;
     } else if (m.op === 'play') {
@@ -642,6 +730,20 @@ export class Majlis extends DurableObject {
       st = { ...st, playing: false, pos, at: now, by: a.name };
     } else if (m.op === 'seek') {
       st = { ...st, pos, at: now, by: a.name };
+    } else if (m.op === 'next') {
+      st = advance();
+    } else if (m.op === 'ended') {
+      // Everyone's player reports the end; only the first report for this video counts.
+      if (m.key !== st.key) return;
+      st = advance();
+    } else if (m.op === 'now') {
+      const item = (st.queue || []).find((q) => q.qid === m.qid);
+      if (!item) return;
+      st = { ...st, queue: st.queue.filter((q) => q !== item) };
+      st = playItem(item);
+    } else if (m.op === 'remove') {
+      if (!(st.queue || []).some((q) => q.qid === m.qid)) return;
+      st = { ...st, queue: st.queue.filter((q) => q.qid !== m.qid) };
     } else if (m.op === 'stop') {
       st = null;
     } else {
@@ -649,7 +751,6 @@ export class Majlis extends DurableObject {
     }
     if (st) await this.store.put(key, st);
     else await this.store.delete(key);
-    const room = a.room;
     this.broadcast({ t: 'watch', room, state: st, now, actor: a.id }, (x) => x.room === room);
   }
 
@@ -666,20 +767,21 @@ export class Majlis extends DurableObject {
     this.lastUpload.set(uid, now);
     const buf = new Uint8Array(await request.arrayBuffer());
     if (!buf.length || buf.length > IMG_MAX) return json({ error: 'too_large' }, 413);
-    const type = sniffImage(buf);
-    if (!type) return json({ error: 'not_image' }, 415);
+    const kind = url.searchParams.get('kind') === 'voice' ? 'voice' : 'image';
+    const type = kind === 'voice' ? sniffAudio(buf) : sniffImage(buf);
+    if (!type) return json({ error: kind === 'voice' ? 'not_audio' : 'not_image' }, 415);
     const id = crypto.randomUUID();
     const entries = {};
     let n = 0;
     for (let i = 0; i < buf.length; i += IMG_CHUNK) entries[`img:${id}:${n++}`] = buf.slice(i, i + IMG_CHUNK);
-    entries[`imgmeta:${id}`] = { type, n, size: buf.length, uid, ch: c.key, ts: now, used: false };
+    entries[`imgmeta:${id}`] = { type, kind, n, size: buf.length, uid, ch: c.key, ts: now, used: false };
     await this.store.put(entries);
     await this.setPending(id, now);
     await this.ensureAlarm();
     return json({ id });
   }
 
-  async serveImage(id) {
+  async serveImage(id, request) {
     const meta = await this.store.get(`imgmeta:${id}`);
     if (!meta) return new Response('Not found', { status: 404 });
     const parts = await this.store.get(Array.from({ length: meta.n }, (_, i) => `img:${id}:${i}`));
@@ -691,14 +793,27 @@ export class Majlis extends DurableObject {
       body.set(p, at);
       at += p.length;
     }
-    return new Response(body, {
-      headers: {
-        'content-type': meta.type,
-        'cache-control': 'public, max-age=31536000, immutable',
-        'x-content-type-options': 'nosniff',
-        'content-security-policy': "default-src 'none'",
-      },
-    });
+    const headers = {
+      'content-type': meta.type,
+      'cache-control': 'public, max-age=31536000, immutable',
+      'x-content-type-options': 'nosniff',
+      'content-security-policy': "default-src 'none'",
+      'accept-ranges': 'bytes',
+    };
+    // Voice messages: Safari only plays audio it can fetch in pieces.
+    const range = /^bytes=(\d*)-(\d*)$/.exec(request?.headers.get('range') || '');
+    if (range && (range[1] || range[2])) {
+      let start = range[1] ? Number(range[1]) : Math.max(0, body.length - Number(range[2]));
+      let end = range[1] && range[2] ? Math.min(Number(range[2]), body.length - 1) : body.length - 1;
+      if (start >= body.length || start > end) {
+        return new Response(null, { status: 416, headers: { ...headers, 'content-range': `bytes */${body.length}` } });
+      }
+      return new Response(body.slice(start, end + 1), {
+        status: 206,
+        headers: { ...headers, 'content-range': `bytes ${start}-${end}/${body.length}` },
+      });
+    }
+    return new Response(body, { headers });
   }
 
   async deleteImage(id) {

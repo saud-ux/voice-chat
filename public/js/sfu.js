@@ -144,9 +144,9 @@ export class SfuConnection {
           location: 'remote',
           sessionId: w.sessionId,
           trackName: w.trackName,
-          // Prefer the full-size layer, and drop to smaller ones (h, then q) when this viewer's
-          // bandwidth can't keep up or the sender stops a layer.
-          ...(w.simulcast ? { simulcast: { preferredRid: 'f', priorityOrdering: 'asciibetical', ridNotAvailable: 'asciibetical' } } : {}),
+          // Prefer the asked-for layer (full size unless told), and drop to smaller ones when this
+          // viewer's bandwidth can't keep up or the sender stops a layer.
+          ...(w.simulcast ? { simulcast: { preferredRid: w.rid || 'f', priorityOrdering: 'asciibetical', ridNotAvailable: 'asciibetical' } } : {}),
         })),
       });
       const returned = data.tracks || [];

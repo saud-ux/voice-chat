@@ -30,6 +30,13 @@ https://majlis-saud.hollowzulfi.workers.dev
   last 60 messages of each room; paste, drag-drop or the picture button).
 - Status next to your name ("🎮 ألعب فالورانت"), shown in the room list and on call tiles;
   people online without a room are listed too.
+- Voice messages: tap the mic next to the message box, tap send when done (up to 2 minutes).
+  Recorded as AAC/MP4 where the browser can (plays everywhere), otherwise Opus; stored like pictures,
+  served with byte ranges (iPhone needs them). In a call it records the same cleaned-up mic.
+- Edit your own messages (the pencil, or ↑ in an empty box); edited ones say "(معدّلة)", and replies
+  quoting them update too.
+- Cameras: shown on the person's tile (720p, sent in three sizes; viewers get the half-size one,
+  so a room full of cameras stays light). Your own preview is mirrored.
 - Screen share is always 1080p at 60 fps (up to 6 Mbps).
   Sent as simulcast (full/half/quarter size); the SFU gives each viewer the best size their connection takes.
 
@@ -61,6 +68,9 @@ card (tap their tile or their name in the room list):
 
 "يوتيوب" in the call bar: paste a link and it plays for everyone in the room at the same moment.
 Anyone can pause, skip ±10 s, drag the timeline or stop it; people who come in later join at the same spot.
+Adding a link while one plays puts it in a queue (up to 25): the next one starts when a video ends,
+anyone can skip, remove one or play one now, and a video that can't be embedded is skipped.
+Titles come from YouTube's oEmbed (`YT_TITLES=off` turns that off).
 Each person has their own video volume, and deafening yourself mutes the video too. Videos whose owners
 block embedding can't play (shown as a message).
 
@@ -103,8 +113,9 @@ node test/e2e.cjs http://127.0.0.1:8787 --fake-sfu   # local, with an in-browser
 node test/e2e.cjs https://<your-worker>.workers.dev  # against the real deployment
 node test/features.e2e.cjs http://127.0.0.1:8787 --fake-sfu  # owner powers, private messages, mentions,
                                                             # temporary rooms, YouTube together
+node test/media.e2e.cjs http://127.0.0.1:8787 --fake-sfu     # voice messages, editing, YouTube queue, cameras
 node test/push.test.mjs                              # notification encryption vs. the RFC 8291 example
 ```
 
 For the local tests, `.dev.vars` needs `VAPID_PRIVATE_JWK='…'`, `PUSH_ALLOW_HTTP=1`,
-`ADMIN_KEY='local-test-admin-key'` and `TEMP_ROOM_GRACE_MS=3000`.
+`ADMIN_KEY='local-test-admin-key'`, `TEMP_ROOM_GRACE_MS=3000` and `YT_TITLES=off`.
