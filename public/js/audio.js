@@ -15,9 +15,19 @@ export class AudioEngine {
   ensure() {
     if (!this.ctx) {
       const Ctx = window.AudioContext || window.webkitAudioContext;
-      this.ctx = new Ctx({ latencyHint: 'interactive' });
+      // 48 kHz matches Opus and the noise filter, so nothing gets resampled.
+      try { this.ctx = new Ctx({ latencyHint: 'interactive', sampleRate: 48000 }); }
+      catch { this.ctx = new Ctx({ latencyHint: 'interactive' }); }
       this.master = this.ctx.createGain();
-      this.master.connect(this.ctx.destination);
+      // Gentle limiter: friends boosted to 200% stay loud without crackling.
+      this.limiter = this.ctx.createDynamicsCompressor();
+      this.limiter.threshold.value = -3;
+      this.limiter.knee.value = 0;
+      this.limiter.ratio.value = 20;
+      this.limiter.attack.value = 0.002;
+      this.limiter.release.value = 0.1;
+      this.master.connect(this.limiter);
+      this.limiter.connect(this.ctx.destination);
     }
     if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
   }

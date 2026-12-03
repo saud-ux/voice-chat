@@ -33,6 +33,44 @@ function gatherCandidates(pc, timeout = 2000) {
   });
 }
 
+// Rewrites the Opus settings of audio sections in an SDP.
+// byMid: { [mid]: { bitrate, stereo } } — or `all` to apply the same settings to every audio section.
+function setParams(existing, params) {
+  const map = new Map(
+    existing.split(';').map((kv) => kv.trim()).filter(Boolean).map((kv) => {
+      const i = kv.indexOf('=');
+      return i < 0 ? [kv, ''] : [kv.slice(0, i), kv.slice(i + 1)];
+    }),
+  );
+  for (const [k, v] of Object.entries(params)) map.set(k, String(v));
+  return [...map].map(([k, v]) => (v === '' ? k : `${k}=${v}`)).join(';');
+}
+
+export function tuneOpus(sdp, byMid, all) {
+  return sdp
+    .split(/(?=^m=)/m)
+    .map((section) => {
+      if (!section.startsWith('m=audio')) return section;
+      const mid = (section.match(/^a=mid:([^\r\n]+)/m) || [])[1];
+      const opts = byMid ? byMid[mid] : all;
+      if (!opts) return section;
+      const pt = (section.match(/^a=rtpmap:(\d+) opus\/48000/im) || [])[1];
+      if (!pt) return section;
+      const params = {
+        useinbandfec: 1, // repairs lost packets
+        usedtx: 0, // keep a steady stream, no "pumping" between words
+        maxplaybackrate: 48000, // full band
+        'sprop-maxcapturerate': 48000,
+        ...(opts.bitrate ? { maxaveragebitrate: opts.bitrate } : {}),
+        ...(opts.stereo ? { stereo: 1, 'sprop-stereo': 1 } : {}),
+      };
+      const fmtp = new RegExp(`^a=fmtp:${pt} ([^\\r\\n]*)`, 'm');
+      if (fmtp.test(section)) return section.replace(fmtp, (_, p) => `a=fmtp:${pt} ${setParams(p, params)}`);
+      return section.replace(new RegExp(`^(a=rtpmap:${pt} [^\\r\\n]*)`, 'm'), `$1\r\na=fmtp:${pt} ${setParams('', params)}`);
+    })
+    .join('');
+}
+
 export class SfuConnection {
   constructor(iceServers) {
     this.pc = new RTCPeerConnection({ iceServers, bundlePolicy: 'max-bundle' });
@@ -61,7 +99,7 @@ export class SfuConnection {
     this.sessionId = data.sessionId;
   }
 
-  /** Publish local tracks. items: [{ track, name, encodings? }]. Resolves to transceivers. */
+  /** Publish local tracks. items: [{ track, name, encodings?, opus? }]. Resolves to transceivers. */
   publish(items) {
     return this.enqueue(async () => {
       await this.ensureSession();
@@ -77,7 +115,12 @@ export class SfuConnection {
         sessionDescription: { type: 'offer', sdp: this.pc.localDescription.sdp },
         tracks: transceivers.map((t, i) => ({ location: 'local', mid: t.mid, trackName: items[i].name })),
       });
-      await this.pc.setRemoteDescription(data.sessionDescription);
+      // The SFU's answer decides how our browser encodes: ask for high-quality Opus.
+      const opusByMid = {};
+      transceivers.forEach((t, i) => { if (items[i].opus) opusByMid[t.mid] = items[i].opus; });
+      const answer = data.sessionDescription;
+      if (answer?.sdp && Object.keys(opusByMid).length) answer.sdp = tuneOpus(answer.sdp, opusByMid);
+      await this.pc.setRemoteDescription(answer);
       const failed = (data.tracks || []).find((t) => t.errorCode);
       if (failed) throw new Error(failed.errorDescription || failed.errorCode);
       return transceivers;
@@ -109,7 +152,10 @@ export class SfuConnection {
       });
       if (data.requiresImmediateRenegotiation && data.sessionDescription) {
         await this.pc.setRemoteDescription(data.sessionDescription);
-        await this.pc.setLocalDescription(await this.pc.createAnswer());
+        const answer = await this.pc.createAnswer();
+        // Accept stereo and full-band Opus so screen-share audio and voices play at full quality.
+        answer.sdp = tuneOpus(answer.sdp, null, { stereo: true, bitrate: 510000 });
+        await this.pc.setLocalDescription(answer);
         await gatherCandidates(this.pc);
         await api(`sessions/${this.sessionId}/renegotiate`, 'PUT', {
           sessionDescription: { type: 'answer', sdp: this.pc.localDescription.sdp },

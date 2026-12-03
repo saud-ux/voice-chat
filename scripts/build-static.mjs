@@ -13,22 +13,39 @@ const TYPES = {
   '.svg': 'image/svg+xml',
   '.json': 'application/json; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
+  '.wasm': 'application/wasm',
+};
+const BINARY = new Set(['.wasm']);
+
+// Third-party files served from /vendor/ (MIT, see their LICENSE files).
+const NS = join(ROOT, 'node_modules/@sapphi-red/web-noise-suppressor');
+const VENDOR = {
+  '/vendor/noise-suppressor.js': join(NS, 'dist/index.js'),
+  '/vendor/rnnoise-worklet.js': join(NS, 'dist/rnnoise/workletProcessor.js'),
+  '/vendor/rnnoise.wasm': join(NS, 'dist/rnnoise.wasm'),
+  '/vendor/rnnoise_simd.wasm': join(NS, 'dist/rnnoise_simd.wasm'),
+  '/vendor/noise-suppressor.LICENSE.txt': join(NS, 'LICENSE'),
 };
 
 const files = {};
 const hash = createHash('sha256');
+function add(url, path) {
+  const ext = extname(path) || '.txt';
+  const type = TYPES[ext];
+  if (!type) throw new Error(`No content type for ${path}`);
+  const binary = BINARY.has(ext);
+  const buf = readFileSync(path);
+  files[url] = binary ? [buf.toString('base64'), type, 1] : [buf.toString('utf8'), type];
+  hash.update(url).update(buf);
+}
 (function walk(dir) {
   for (const name of readdirSync(dir).sort()) {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) { walk(path); continue; }
-    const type = TYPES[extname(name)];
-    if (!type) throw new Error(`No content type for ${path}`);
-    const body = readFileSync(path, 'utf8');
-    const url = '/' + relative(PUBLIC, path).split('\\').join('/');
-    files[url] = [body, type];
-    hash.update(url).update(body);
+    add('/' + relative(PUBLIC, path).split('\\').join('/'), path);
   }
 })(PUBLIC);
+for (const [url, path] of Object.entries(VENDOR)) add(url, path);
 files['/'] = files['/index.html'];
 
 writeFileSync(

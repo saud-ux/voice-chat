@@ -62,6 +62,17 @@ async function waitFor(page, fn, arg, timeout = 15000) {
   await b.click('.lobby-room[data-room="game1"]');
   check(await waitFor(b, () => window.__majlis.S.micTx && !window.__majlis.S.joining), 'B joined game1 and published mic');
 
+  check(await a.evaluate(() => window.__majlis.S.mic?.ai === true), 'AI noise removal is active on the mic');
+  const bitrate = await a.evaluate(async () => {
+    const stats = await window.__majlis.S.pub.pc.getStats();
+    let br = null;
+    stats.forEach((r) => { if (r.type === 'outbound-rtp' && r.kind === 'audio') br = r.targetBitrate; });
+    return br;
+  });
+  console.log('      mic send bitrate:', bitrate);
+  check(bitrate >= 120000, 'mic is sent at high quality (~128 kbps)');
+  const sdpOk = await a.evaluate(() => /maxaveragebitrate=128000/.test(window.__majlis.S.pub.pc.remoteDescription.sdp));
+  check(sdpOk, 'Opus tuned to 128 kbps with FEC');
   check(await waitFor(a, () => [...window.__majlis.S.pulled.values()].some((p) => p.kind === 'mic' && p.mid)), 'A receives B mic');
   check(await waitFor(b, () => [...window.__majlis.S.pulled.values()].some((p) => p.kind === 'mic' && p.mid)), 'B receives A mic');
   const heard = await waitFor(a, () => {
@@ -110,6 +121,8 @@ async function waitFor(page, fn, arg, timeout = 15000) {
     check(await waitFor(b, () => document.querySelector('[data-watch]')), 'B sees "watch stream" button');
     await b.click('[data-watch]');
     check(await waitFor(b, () => { const v = document.querySelector('.screen-card video'); return v && v.videoWidth > 0; }, null, 15000), 'B sees A screen video');
+    const stereo = await a.evaluate(() => /stereo=1/.test(window.__majlis.S.pub.pc.remoteDescription.sdp));
+    check(stereo, 'screen audio negotiated as stereo (if the screen had audio)');
     await b.screenshot({ path: `${OUT}/03-screen.png` });
     await a.click('#shareBtn');
     check(await waitFor(b, () => !document.querySelector('.screen-card')), 'screen card disappears after stop');

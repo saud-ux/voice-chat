@@ -1,5 +1,6 @@
 import { SfuConnection } from './sfu.js';
 import { AudioEngine } from './audio.js';
+import { openMic, aiNoiseSupported } from './mic.js';
 
 // ---------------------------------------------------------------------------
 // State
@@ -14,9 +15,28 @@ const store = {
   },
 };
 
+const IS_PHONE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+// Opus bitrates (bits/second) for each quality level.
+const QUALITY = {
+  max: { mic: 128000, screenAudio: 256000 },
+  high: { mic: 64000, screenAudio: 128000 },
+  saver: { mic: 32000, screenAudio: 64000 },
+};
+
+function loadSettings() {
+  const saved = store.get('settings', {});
+  const s = { mode: 'open', pttKey: 'KeyV', pttLabel: 'V', micId: '', quality: 'max', headset: false, ...saved };
+  // Older versions stored noise as true/false.
+  if (typeof s.noise !== 'string') s.noise = s.noise === false ? 'off' : null;
+  if (!s.noise) s.noise = !IS_PHONE && aiNoiseSupported() ? 'ai' : 'browser';
+  if (!QUALITY[s.quality]) s.quality = 'max';
+  return s;
+}
+
 const S = {
   me: { id: store.get('id', null), name: store.get('name', '') },
-  settings: { mode: 'open', pttKey: 'KeyV', pttLabel: 'V', micId: '', noise: true, ...store.get('settings', {}) },
+  settings: loadSettings(),
   volumes: store.get('volumes', {}),
   localMutes: store.get('localMutes', {}),
   rooms: [],
@@ -29,6 +49,7 @@ const S = {
   recovering: false,
   pub: null,
   sub: null,
+  mic: null, // { track, stream, ai, stop }
   micStream: null,
   micTx: null,
   muted: store.get('muted', false),
@@ -53,7 +74,7 @@ if (!S.me.id) {
 }
 
 const audio = new AudioEngine();
-const canShare = Boolean(navigator.mediaDevices?.getDisplayMedia) && !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+const canShare = Boolean(navigator.mediaDevices?.getDisplayMedia) && !IS_PHONE;
 const isTouch = matchMedia('(pointer: coarse)').matches;
 
 // ---------------------------------------------------------------------------
@@ -199,22 +220,22 @@ async function getIce() {
   }
 }
 
-async function getMic() {
-  const base = {
-    echoCancellation: S.settings.noise,
-    noiseSuppression: S.settings.noise,
-    autoGainControl: true,
-    channelCount: 1,
-  };
-  if (S.settings.micId) {
-    try {
-      return await navigator.mediaDevices.getUserMedia({ audio: { ...base, deviceId: { exact: S.settings.micId } } });
-    } catch (err) {
-      if (err.name !== 'OverconstrainedError' && err.name !== 'NotFoundError') throw err;
-    }
-  }
-  return navigator.mediaDevices.getUserMedia({ audio: base });
+function getMic() {
+  audio.ensure();
+  return openMic(audio.ctx, {
+    deviceId: S.settings.micId,
+    noise: S.settings.noise,
+    headset: S.settings.headset,
+  });
 }
+
+const micSendOptions = () => {
+  const bitrate = QUALITY[S.settings.quality].mic;
+  return {
+    encodings: [{ maxBitrate: bitrate, priority: 'high', networkPriority: 'high' }],
+    opus: { bitrate },
+  };
+};
 
 function watchConnection(conn) {
   conn.pc.addEventListener('connectionstatechange', () => {
@@ -250,16 +271,18 @@ async function joinRoom(roomId) {
     watchConnection(S.sub);
 
     try {
-      S.micStream = await getMic();
+      S.mic = await getMic();
+      S.micStream = S.mic.stream;
     } catch (err) {
       console.warn('mic', err);
+      S.mic = null;
       S.micStream = null;
       toast('ما قدرنا نشغّل المايك. بتدخل وتسمع بس، وتقدر تسمح للمايك من إعدادات المتصفح.', { error: true, ms: 6000 });
     }
-    if (S.micStream) {
-      const track = S.micStream.getAudioTracks()[0];
+    if (S.mic) {
+      const track = S.mic.track;
       applyMicGate(track);
-      const [tx] = await S.pub.publish([{ track, name: 'mic' }]);
+      const [tx] = await S.pub.publish([{ track, name: 'mic', ...micSendOptions() }]);
       if (S.room !== roomId) return; // left while connecting
       S.micTx = tx;
       // Others can only receive the mic once our connection to the voice server is up.
@@ -302,7 +325,8 @@ async function leaveRoom({ silent = false } = {}) {
   S.pub?.close();
   S.sub?.close();
   S.pub = S.sub = null;
-  S.micStream?.getTracks().forEach((t) => t.stop());
+  S.mic?.stop();
+  S.mic = null;
   S.micStream = null;
   S.micTx = null;
   S.pulled.clear();
@@ -320,11 +344,11 @@ async function leaveRoom({ silent = false } = {}) {
   renderChat();
 }
 
-async function recover() {
+async function recover(message = 'انقطع الصوت، نرجّع الاتصال…') {
   if (S.recovering || !S.room || S.joining) return;
   S.recovering = true;
   const room = S.room;
-  const t = toast('انقطع الصوت، نرجّع الاتصال…', { ms: 0 });
+  const t = toast(message, { ms: 0 });
   try {
     await leaveRoom({ silent: true });
     await joinRoom(room);
@@ -440,7 +464,7 @@ function applyVolumes(uid) {
 // ---------------------------------------------------------------------------
 const transmitting = () => Boolean(S.micStream) && !S.muted && !S.deaf && (S.settings.mode !== 'ptt' || S.pttDown);
 
-function applyMicGate(track = S.micStream?.getAudioTracks()[0]) {
+function applyMicGate(track = S.mic?.track) {
   // Disabled tracks still send silence, which keeps the SFU publication alive.
   if (track) track.enabled = transmitting();
 }
@@ -514,7 +538,16 @@ async function startShare() {
   try { video.contentHint = 'motion'; } catch {}
   const tag = Date.now().toString(36);
   const items = [{ track: video, name: `screen-${tag}`, encodings: [{ maxBitrate: 2_500_000, maxFramerate: 30 }] }];
-  if (sound) items.push({ track: sound, name: `screen-audio-${tag}` });
+  if (sound) {
+    const bitrate = QUALITY[S.settings.quality].screenAudio;
+    try { sound.contentHint = 'music'; } catch {}
+    items.push({
+      track: sound,
+      name: `screen-audio-${tag}`,
+      encodings: [{ maxBitrate: bitrate, priority: 'high' }],
+      opus: { bitrate, stereo: true },
+    });
+  }
   try {
     S.screenStream = stream;
     S.screenTx = await S.pub.publish(items);
@@ -903,7 +936,12 @@ function openSettings() {
   document.querySelectorAll('input[name=mode]').forEach((r) => { r.checked = r.value === S.settings.mode; });
   pendingKey = { code: S.settings.pttKey, label: S.settings.pttLabel };
   $('setKey').textContent = `الزر الحالي: ${pendingKey.label} (اضغط عشان تغيّره)`;
-  $('setNoise').checked = S.settings.noise;
+  document.querySelectorAll('input[name=noise]').forEach((r) => {
+    r.checked = r.value === S.settings.noise;
+    if (r.value === 'ai') r.disabled = !aiNoiseSupported();
+  });
+  document.querySelectorAll('input[name=quality]').forEach((r) => { r.checked = r.value === S.settings.quality; });
+  $('setHeadset').checked = S.settings.headset;
   refreshDevices();
   $('settings').showModal();
 }
@@ -930,33 +968,44 @@ $('settingsClose').addEventListener('click', () => $('settings').close());
 $('settingsForm').addEventListener('submit', async (e) => {
   const name = $('setName').value.trim().slice(0, 24);
   if (!name) { e.preventDefault(); return; }
-  const micChanged = $('setMic').value !== S.settings.micId || $('setNoise').checked !== S.settings.noise;
+  const noise = document.querySelector('input[name=noise]:checked')?.value || S.settings.noise;
+  const quality = document.querySelector('input[name=quality]:checked')?.value || S.settings.quality;
+  const headset = $('setHeadset').checked;
+  const micChanged = $('setMic').value !== S.settings.micId || noise !== S.settings.noise || headset !== S.settings.headset;
+  const qualityChanged = quality !== S.settings.quality;
   if (name !== S.me.name) {
     S.me.name = name;
     store.set('name', name);
     send({ t: 'rename', name });
   }
   S.settings.micId = $('setMic').value;
-  S.settings.noise = $('setNoise').checked;
+  S.settings.noise = noise;
+  S.settings.quality = quality;
+  S.settings.headset = headset;
   S.settings.pttKey = pendingKey.code;
   S.settings.pttLabel = pendingKey.label;
   const mode = document.querySelector('input[name=mode]:checked')?.value || 'open';
   store.set('settings', S.settings);
   setMode(mode);
-  if (micChanged && S.room && S.micTx) await swapMic();
+  if (qualityChanged && S.room) {
+    // A new bitrate needs a fresh connection to the voice server; reconnect quietly.
+    recover('نطبّق جودة الصوت الجديدة…');
+  } else if (micChanged && S.room && S.micTx) {
+    await swapMic();
+  }
   render();
 });
 
 async function swapMic() {
   try {
-    const stream = await getMic();
-    const track = stream.getAudioTracks()[0];
-    applyMicGate(track);
-    await S.micTx.sender.replaceTrack(track);
-    S.micStream?.getTracks().forEach((t) => t.stop());
-    S.micStream = stream;
-    audio.setLocal(stream);
-    toast('غيّرنا المايك');
+    const mic = await getMic();
+    applyMicGate(mic.track);
+    await S.micTx.sender.replaceTrack(mic.track);
+    S.mic?.stop();
+    S.mic = mic;
+    S.micStream = mic.stream;
+    audio.setLocal(mic.stream);
+    toast(mic.ai ? 'المايك جاهز مع تنقية الذكاء الاصطناعي' : 'غيّرنا إعدادات المايك');
   } catch (err) {
     console.warn('swap mic', err);
     toast('ما قدرنا نغيّر المايك.', { error: true });
