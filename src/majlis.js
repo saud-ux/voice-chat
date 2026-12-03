@@ -57,6 +57,11 @@ const cleanText = (s, n) => cut(strip(s), n).trim();
 const cleanColor = (s) => (/^#[0-9a-f]{6}$/i.test(String(s ?? '')) ? String(s).toLowerCase() : '');
 // Frame styles a card can pick for the photo ring and the card outline.
 const FRAMES = { photo: ['classic', 'gold', 'color', 'none'], card: ['classic', 'gold', 'color', 'none'] };
+// Backgrounds for the lower part of the card (the list and how each looks are in public/js/cards.js).
+const BODY_BGS = ['white', 'cream', 'tint', 'tintdots', 'tintgrad', 'stripes', 'grid', 'lines', 'checker', 'pink', 'mint', 'sky', 'lemon', 'lavender', 'peach',
+  'sunset', 'ocean', 'candy', 'confetti', 'dark', 'night', 'deep', 'full', 'blackgold'];
+// Pictures a card can have: profile photo, banner, and a picture behind the lower part.
+const CARD_IMAGES = ['photo', 'banner', 'bodyImg'];
 function cleanCard(m) {
   return {
     name: cleanName(m.name),
@@ -64,6 +69,8 @@ function cleanCard(m) {
     ...(typeof m.tag === 'string' ? { tag: cleanText(m.tag, 30) } : {}),
     ...(FRAMES.photo.includes(m.photoFrame) ? { photoFrame: m.photoFrame } : {}),
     ...(FRAMES.card.includes(m.cardFrame) ? { cardFrame: m.cardFrame } : {}),
+    ...(BODY_BGS.includes(m.bodyBg) ? { bodyBg: m.bodyBg } : {}),
+    ...(m.bodyFade != null ? { bodyFade: Math.max(5, Math.min(100, Math.round(Number(m.bodyFade) || 40))) } : {}),
     role: cleanText(m.role, 80),
     quote: cleanText(m.quote, 80),
     emoji: cleanText(m.emoji, 4),
@@ -78,6 +85,7 @@ function cleanCard(m) {
 const publicCard = (acc) => ({
   id: acc.id, name: acc.name, tag: typeof acc.tag === 'string' ? acc.tag : null, photoFrame: acc.photoFrame || 'classic', cardFrame: acc.cardFrame || 'classic', nick: acc.nick || '', role: acc.role || '', quote: acc.quote || '', emoji: acc.emoji || '',
   color: acc.color || '', games: acc.games || [], stats: acc.stats || [], photo: acc.photo || null, banner: acc.banner || null,
+  bodyBg: acc.bodyBg || 'white', bodyImg: acc.bodyImg || null, bodyFade: acc.bodyFade ?? 40,
   owner: Boolean(acc.owner),
 });
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -322,9 +330,9 @@ export class Majlis extends DurableObject {
         const from = cleanId(m.from);
         id = from && !accs[from] ? from : crypto.randomUUID().replace(/-/g, '').slice(0, 24);
       }
-      const old = accs[id] || { id, token: newToken(), created: Date.now(), seen: null, photo: null, banner: null };
+      const old = accs[id] || { id, token: newToken(), created: Date.now(), seen: null, photo: null, banner: null, bodyImg: null };
       const next = { ...old, ...card, id };
-      for (const k of ['photo', 'banner']) {
+      for (const k of CARD_IMAGES) {
         if (!(k in (m.card || {}))) continue;
         const v = m.card[k] === null ? null : cleanUuid(m.card[k]);
         if (v) {
@@ -361,7 +369,7 @@ export class Majlis extends DurableObject {
       if (acc.owner) return;
       delete accs[id];
       await this.store.put('accounts', accs);
-      for (const k of ['photo', 'banner']) if (acc[k]) await this.deleteImage(acc[k]);
+      for (const k of CARD_IMAGES) if (acc[k]) await this.deleteImage(acc[k]);
       await this.closeSocketsOf(id);
       await this.broadcastCards();
     }

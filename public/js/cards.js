@@ -16,20 +16,53 @@ export function faceHtml(card, cls, fallbackColor) {
 export const defaultTag = (c) => (c.owner ? 'صاحب المجلس 👑' : 'عضو بمجلس سعود');
 const tagOf = (c) => (typeof c.tag === 'string' ? c.tag : defaultTag(c));
 
+// Backgrounds for the lower part of the card: [id, name, CSS background, dark (light text)].
+// The server keeps the same ids (src/majlis.js, BODY_BGS).
+const tint = (p, base = '#fff') => `color-mix(in srgb, var(--c) ${p}%, ${base})`;
+export const BODY_BGS = [
+  ['white', 'أبيض', '#fff'],
+  ['cream', 'كريمي', '#fff4d6'],
+  ['tint', 'فاتح من لونه', tint(16)],
+  ['tintdots', 'فاتح بنقاط', `radial-gradient(${tint(32, 'transparent')} 1.6px, transparent 2px) 0 0 / 14px 14px, ${tint(13)}`],
+  ['tintgrad', 'لونه يتلاشى', `linear-gradient(180deg, ${tint(30)}, #fff)`],
+  ['stripes', 'مخطط', `repeating-linear-gradient(-45deg, ${tint(11)} 0 12px, #fff 12px 24px)`],
+  ['grid', 'ورق مربعات', 'linear-gradient(#2563eb22 1px, transparent 1px) 0 0 / 18px 18px, linear-gradient(90deg, #2563eb22 1px, transparent 1px) 0 0 / 18px 18px, #fff8e4'],
+  ['lines', 'ورق دفتر', 'repeating-linear-gradient(#fffdf5 0 21px, #a9cbff 21px 22px)'],
+  ['checker', 'شطرنج', 'repeating-conic-gradient(#efefef 0 25%, #fff 0 50%) 0 0 / 28px 28px'],
+  ['pink', 'وردي', '#ffe0ec'],
+  ['mint', 'نعناعي', '#d9f7e8'],
+  ['sky', 'سماوي', '#dbeeff'],
+  ['lemon', 'ليموني', '#fff7c2'],
+  ['lavender', 'بنفسجي فاتح', '#ece3ff'],
+  ['peach', 'خوخي', '#ffe3d1'],
+  ['sunset', 'غروب', 'linear-gradient(160deg, #ffe3c2, #ffc6d9)'],
+  ['ocean', 'بحر', 'linear-gradient(160deg, #d3f1ff, #d8fbe6)'],
+  ['candy', 'حلاوة', 'linear-gradient(135deg, #ffd6e8, #e3d9ff, #d4f3ff)'],
+  ['confetti', 'قصاصات', 'radial-gradient(#ff4f8b 2px, transparent 2.5px) 0 0 / 34px 34px, radial-gradient(#ffd54a 2px, transparent 2.5px) 17px 9px / 34px 34px, radial-gradient(#22c3a6 2px, transparent 2.5px) 8px 22px / 34px 34px, #fff'],
+  ['dark', 'داكن', '#1f2027', true],
+  ['night', 'ليل ونجوم', 'radial-gradient(#ffffff66 1px, transparent 1.5px) 0 0 / 22px 22px, radial-gradient(#ffffff33 1px, transparent 1.5px) 11px 13px / 22px 22px, linear-gradient(180deg, #141a35, #26174a)', true],
+  ['deep', 'غامق من لونه', tint(45, '#111'), true],
+  ['full', 'لونه كامل', 'var(--c)', true],
+  ['blackgold', 'أسود وذهبي', 'linear-gradient(135deg, #15120a, #2e2510)', true],
+];
+const bgOf = (id) => BODY_BGS.find((b) => b[0] === id) || BODY_BGS[0];
+
 export function cardHtml(c, size = 'lg') {
   const color = c.color || '#2563eb';
   // The banner gets the whole top of the card: nothing is written over it but the small tag.
   const banner = c.banner ? ` style="background-image:url('${imgUrl(c.banner)}')"` : '';
   const games = (c.games || []).map((g) => `<span>${esc(g)}</span>`).join('');
   const stats = (c.stats || []).map(([n, v]) => `<div class="pc-sb"><span>${esc(n)}</span><s><u style="width:${Number(v) || 0}%"></u></s><b>${num(Number(v) || 0)}٪</b></div>`).join('');
-  return `<div class="pc pc-${size} cf-${esc(c.cardFrame || 'classic')} af-${esc(c.photoFrame || 'classic')}" style="--c:${esc(color)}">
+  const [bgId, , bg, dark] = bgOf(c.bodyBg);
+  const img = c.bodyImg ? `;--bi:url('${imgUrl(c.bodyImg)}');--bo:${(Number(c.bodyFade ?? 40) || 40) / 100}` : '';
+  return `<div class="pc pc-${size} cf-${esc(c.cardFrame || 'classic')} af-${esc(c.photoFrame || 'classic')} bg-${bgId}${dark ? ' dk' : ''}" style="--c:${esc(color)};--pbg:${bg}${img}">
     <div class="pc-top${c.banner ? ' bn' : ''}"${banner}>
       <div class="pct">${tagOf(c) ? `<small class="pc-tag">${esc(tagOf(c))}</small>` : ''}</div>
       <div class="pc-id">${faceHtml(c, 'pc-av')}
         <div class="pc-who"><b>${esc(c.name)}</b>${c.nick ? `<span class="nick">${esc(c.nick)}</span>` : ''}</div>
       </div>
     </div>
-    ${c.role || c.quote || games || stats ? `<div class="pcb">
+    ${c.role || c.quote || games || stats || c.bodyImg ? `<div class="pcb${c.bodyImg ? ' has-img' : ''}">
       ${c.quote ? `<p class="pc-quote">${esc(c.quote)}</p>` : ''}
       ${c.role ? `<p class="pc-role">🎭 ${esc(c.role)}</p>` : ''}
       ${games ? `<div class="pc-games">${games}</div>` : ''}
@@ -55,6 +88,7 @@ export function showReveal(card, onDone) {
 const SHAPES = {
   photo: { title: 'صورة البروفايل', box: [300, 300], out: [512, 512], round: true },
   banner: { title: 'البنر', box: [360, 150], out: [1200, 500], round: false },
+  bodyImg: { title: 'خلفية البطاقة', box: [360, 240], out: [1080, 720], round: false },
 };
 
 const loadImage = (file) => new Promise((resolve, reject) => {
@@ -153,7 +187,7 @@ export async function cropPicture(file, kind) {
 // ---------------------------------------------------------------------------
 // Saud's card editor
 // ---------------------------------------------------------------------------
-const blank = () => ({ name: '', tag: null, photoFrame: 'classic', cardFrame: 'classic', nick: '', role: '', quote: '', emoji: '', color: '#2563eb', games: [], stats: [], photo: null, banner: null });
+const blank = () => ({ name: '', tag: null, photoFrame: 'classic', cardFrame: 'classic', nick: '', role: '', quote: '', emoji: '', color: '#2563eb', games: [], stats: [], photo: null, banner: null, bodyBg: 'white', bodyImg: null, bodyFade: 40 });
 const COLORS = ['#7a3ff0', '#2563eb', '#0f9b8e', '#8e3b8a', '#16a34a', '#b3261e', '#c2410c', '#db2777'];
 
 export class CardEditor {
@@ -199,6 +233,7 @@ export class CardEditor {
     this.draft = acc ? {
       name: acc.name, tag: acc.tag, owner: acc.owner, photoFrame: acc.photoFrame, cardFrame: acc.cardFrame, nick: acc.nick, role: acc.role, quote: acc.quote, emoji: acc.emoji, color: acc.color || '#2563eb',
       games: [...acc.games], stats: acc.stats.map((x) => [...x]), photo: acc.photo, banner: acc.banner,
+      bodyBg: acc.bodyBg || 'white', bodyImg: acc.bodyImg || null, bodyFade: acc.bodyFade ?? 40,
     } : { ...blank(), color: COLORS[this.accounts.length % COLORS.length] };
     this.dirty = false;
     this.fill();
@@ -256,6 +291,16 @@ export class CardEditor {
     $('upBannerPick').textContent = d.banner ? '🖼 غيّر' : '🖼 اختر صورة';
     $('upPhotoDel').hidden = !d.photo;
     $('upBannerDel').hidden = !d.banner;
+    $('upBody').outerHTML = d.bodyImg
+      ? `<span id="upBody" class="up-bn" style="background-image:url('${imgUrl(d.bodyImg)}')"></span>`
+      : '<span id="upBody" class="up-bn drop">🏞</span>';
+    $('upBodyPick').textContent = d.bodyImg ? '🏞 غيّر' : '🏞 اختر صورة';
+    $('upBodyDel').hidden = !d.bodyImg;
+    $('fBodyFadeRow').hidden = !d.bodyImg;
+    $('fBodyFade').value = d.bodyFade ?? 40;
+    $('fBodyFadeVal').textContent = `${num(d.bodyFade ?? 40)}٪`;
+    $('fBg').innerHTML = BODY_BGS.map(([id, name, bg, dark]) => `<button type="button" data-bg="${id}" class="${(d.bodyBg || 'white') === id ? 'on' : ''}${dark ? ' dk' : ''}"
+      style="--c:${esc(d.color || '#2563eb')};--pbg:${bg}" title="${esc(name)}"><i></i><span>${esc(name)}</span></button>`).join('');
 
     $('fGames').innerHTML = d.games.map((g, i) => `<span>${esc(g)} <button type="button" data-game-del="${i}" aria-label="شيل">✕</button></span>`).join('')
       + (d.games.length < 6 ? '<input id="fGameNew" maxlength="24" placeholder="+ أضف (Enter)">' : '');
@@ -391,6 +436,23 @@ export class CardEditor {
     $('upBannerPick').onclick = () => this.pick('banner');
     $('upPhotoDel').onclick = () => { this.draft.photo = null; this.change(); };
     $('upBannerDel').onclick = () => { this.draft.banner = null; this.change(); };
+    $('upBodyPick').onclick = () => this.pick('bodyImg');
+    $('upBodyDel').onclick = () => { this.draft.bodyImg = null; this.change(); };
+    $('fBg').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-bg]');
+      if (!b) return;
+      this.draft.bodyBg = b.dataset.bg;
+      this.change();
+    });
+    // Sliding only redraws the preview, so the slider keeps working under the finger.
+    $('fBodyFade').addEventListener('input', (e) => {
+      this.draft.bodyFade = Number(e.target.value);
+      this.dirty = true;
+      $('fBodyFadeVal').textContent = `${num(e.target.value)}٪`;
+      $('admPreview').innerHTML = cardHtml({ ...this.draft, name: this.draft.name || 'الاسم' }, 'lg');
+      $('admSaved').textContent = 'ما انحفظ';
+      $('admSaved').classList.add('dirty');
+    });
     $('admSave').onclick = () => this.save();
     $('admDelete').onclick = () => {
       const acc = this.accounts.find((a) => a.id === this.sel);

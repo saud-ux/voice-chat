@@ -7,7 +7,7 @@
 .pc {
   --c: #2563eb;
   --cb: var(--ink); --cs: var(--ink); --ring: #fff; --edge: var(--ink);
-  background: #fff; color: var(--ink); border: 3px solid var(--cb); border-radius: 24px; box-shadow: 7px 7px 0 var(--cs);
+  background: var(--pbg, #fff); color: var(--ink); border: 3px solid var(--cb); border-radius: 24px; box-shadow: 7px 7px 0 var(--cs);
   overflow: hidden; text-align: start; font-family: 'Readex Pro', sans-serif;
 }
 /* Top: the banner runs behind the photo and the name too; the white starts at the famous line. */
@@ -38,6 +38,16 @@
   padding: 0 10px; font: 400 17px 'Lalezar', sans-serif; transform: rotate(-3deg); text-shadow: 1px 1px 0 var(--ink);
 }
 .pcb { padding: 10px 20px 18px; }
+/* A picture behind the lower part; --bo is how clearly it shows. */
+.pcb.has-img { position: relative; isolation: isolate; min-height: 70px; }
+.pcb.has-img::before { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--bi) center / cover; opacity: var(--bo, .4); }
+/* Dark backgrounds: light writing; on the card's own color, gold bars. */
+.pc.dk .pcb { color: #fff; }
+.pc.dk .pc-role, .pc.dk .pc-sb span, .pc.dk .pc-sb b { text-shadow: 1px 1px 0 #0009; }
+.pc.dk .pc-sb s { background: #ffffff2e; }
+.pc.dk .pc-games span { color: var(--ink); }
+.pc.bg-full .pc-sb u, .pc.bg-blackgold .pc-sb u { background: #ffd54a; }
+.pc.bg-full .pc-sb s { background: #ffffff40; }
 .pcb p { margin: 0; }
 /* The famous line, in a speech bubble pointing at the photo. */
 .pc .pc-quote {
@@ -213,7 +223,16 @@
 .adm-actions { display: flex; align-items: center; gap: 14px; margin-top: 6px; }
 .adm-del { border: 0; background: none; color: #dc2626; font: 700 13px 'Readex Pro'; cursor: pointer; }
 
-.adm-ups { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.adm-ups { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
+.up-fade { display: flex !important; align-items: center; gap: 6px !important; margin-top: 8px; font-size: 11.5px !important; }
+.up-fade input { accent-color: var(--pink); width: 100px; }
+.up-fade b { font: 700 11px 'Readex Pro' !important; }
+/* Background swatches */
+.adm-bgs { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px; margin-top: 4px; }
+.adm-bgs button { all: unset; cursor: pointer; display: grid; gap: 3px; justify-items: center; font: 700 10.5px 'Readex Pro'; text-align: center; }
+.adm-bgs i { width: 100%; height: 42px; border-radius: 10px; border: 2px solid var(--ink); background: var(--pbg); box-sizing: border-box; }
+.adm-bgs button.on i { box-shadow: 0 0 0 2px #fff, 0 0 0 4.5px var(--pink); }
+.adm-bgs button.on span { color: var(--pink); }
 .adm-up { display: flex; align-items: center; gap: 12px; background: #fff; border: 2px solid var(--ink); border-radius: 16px; padding: 10px 12px; }
 .adm-up b { font: 400 17px 'Lalezar', sans-serif; display: block; }
 .adm-up small { font-size: 11px; font-weight: 600; opacity: .7; display: block; }

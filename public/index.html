@@ -272,6 +272,8 @@
         <div class="adm-ups">
           <div class="adm-up"><div id="upPhoto" class="up-ph"></div><div><b>صورة البروفايل</b><small>تطلع بدل الحرف في كل مكان</small><div class="up-btns"><button type="button" id="upPhotoPick">📷 اختر صورة</button><button type="button" id="upPhotoDel" class="rm">شيل</button></div></div></div>
           <div class="adm-up"><div id="upBanner" class="up-bn"></div><div><b>البنر</b><small>يطلع ورا اسمه في البطاقة</small><div class="up-btns"><button type="button" id="upBannerPick">🖼 اختر صورة</button><button type="button" id="upBannerDel" class="rm">شيل</button></div></div></div>
+          <div class="adm-up"><div id="upBody" class="up-bn"></div><div><b>صورة خلفية</b><small>تطلع ورا الكلام تحت</small><div class="up-btns"><button type="button" id="upBodyPick">🏞 اختر صورة</button><button type="button" id="upBodyDel" class="rm">شيل</button></div>
+            <label class="up-fade" id="fBodyFadeRow">وضوحها<input type="range" id="fBodyFade" min="5" max="100" step="5"><b id="fBodyFadeVal"></b></label></div></div>
         </div>
         <label>الاسم<input id="fName" maxlength="24" required></label>
         <label>اللقب<input id="fNick" maxlength="30" placeholder="مثلاً: المتأخر الرسمي"></label>
@@ -282,6 +284,7 @@
         <label>لونه<input id="fColor" type="color" value="#2563eb"></label>
         <label>إطار الصورة<select id="fPhotoFrame"><option value="classic">عادي (أبيض وأسود)</option><option value="gold">ذهبي</option><option value="color">بلون البطاقة</option><option value="none">بدون إطار</option></select></label>
         <label>إطار البطاقة<select id="fCardFrame"><option value="classic">عادي (أبيض وأسود)</option><option value="gold">ذهبي</option><option value="color">بلون البطاقة</option><option value="none">بدون إطار</option></select></label>
+        <div class="full"><span class="adm-lbl">خلفية البطاقة تحت</span><div id="fBg" class="adm-bgs"></div></div>
         <label class="full">ألعابه<div class="adm-tags" id="fGames"></div></label>
         <div class="full"><span class="adm-lbl">الإحصائيات (تكتب أي شي)</span><div id="fStats" class="adm-stats"></div><button type="button" id="addStat" class="adm-more">+ إحصائية</button></div>
         <div class="full adm-actions"><button type="button" id="admSave" class="stk-btn">حفظ</button><button type="button" id="admDelete" class="adm-del">احذفه</button></div>
