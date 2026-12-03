@@ -330,8 +330,33 @@
 /* Card effects (card-fx.js): a canvas laid over the card while the effect plays */
 .card-fx { position: absolute; pointer-events: none; z-index: 5; }
 
-/* A person's card opens big in the middle of the screen, over a dark backdrop */
-.pop-shade { position: fixed; inset: 0; z-index: 29; background: rgba(0, 0, 0, .55); animation: shade-in .2s ease both; }
+/* A person's card opens big in the middle of the screen. The backdrop glows in the card's colour,
+   the box around the card is see-through, and the buttons under it are glass pills. */
+.pop-shade { position: fixed; inset: 0; z-index: 29; --c: #5865f2;
+  background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--c) 60%, transparent), rgba(0, 0, 0, .82) 62%);
+  backdrop-filter: blur(4px); animation: shade-in .25s ease both; }
 @keyframes shade-in { from { opacity: 0; } }
-.popover.center { left: 50%; top: 50%; translate: -50% -50%; width: min(440px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 16px; }
+.popover.center {
+  left: 50%; top: 50%; translate: -50% -50%;
+  width: min(488px, calc(100vw - 8px)); max-height: 100dvh; padding: 24px;
+  background: transparent; border: 0; box-shadow: none;
+  overflow-x: clip; overflow-y: auto; scrollbar-width: none;
+  display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 10px;
+}
 .popover.center.m-flip { transform-origin: 50% 50%; }
+.popover.center #popCard { grid-column: 1 / -1; margin: 0 0 6px; }
+.popover.center .pop-head small { color: #dbdee1; }
+.popover.center .pop-dm, .popover.center .pop-admin-btn {
+  width: auto; height: 42px; margin: 0; padding: 0 16px; border-radius: 999px;
+  background: rgba(255, 255, 255, .1); border: 1px solid rgba(255, 255, 255, .2); backdrop-filter: blur(6px);
+}
+.popover.center .pop-dm:hover, .popover.center .pop-admin-btn:hover { background: rgba(255, 255, 255, .2); }
+.pop-admin-btn { color: #fbbf24; }
+.pop-admin-btn svg { width: 18px; height: 18px; }
+.popover:not(.center) .pop-admin-btn { display: none; }
+.popover.center #popVolBox, .popover.center #popAdmin {
+  grid-column: 1 / -1; margin: 0; padding: 4px 14px 12px; border-radius: 16px;
+  background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .16); backdrop-filter: blur(8px);
+}
+.popover.center #popAdmin { padding-top: 12px; }
+.popover.center:not(.adm-open) #popAdmin { display: none; }

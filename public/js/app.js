@@ -1801,6 +1801,9 @@ function openPopover(uid, anchor) {
   pop.classList.toggle('has-card', Boolean(card));
   pop.classList.toggle('center', Boolean(card));
   $('popShade').hidden = !card;
+  if (card) $('popShade').style.setProperty('--c', card.color || '#5865f2');
+  pop.classList.remove('adm-open');
+  $('popAdminBtn').setAttribute('aria-expanded', 'false');
   $('popAvatar').outerHTML = faceHtml(card || { name }, 'avatar avatar-32', colorFor(uid)).replace('<span ', '<span id="popAvatar" ');
   $('popName').textContent = name;
   $('popStatus').textContent = [m ? (m.room ? `في ${roomName(m.room)}` : 'متصل بدون روم') : 'مو موجود الحين'].filter(Boolean).join(' · ');
@@ -1812,6 +1815,7 @@ function openPopover(uid, anchor) {
   $('popMute').textContent = S.localMutes[uid] ? 'رجّع صوته' : 'اكتمه عندي';
   const admin = S.admin && Boolean(m);
   $('popAdmin').hidden = !admin;
+  $('popAdminBtn').hidden = !admin;
   if (admin) {
     $('popFmute').textContent = m.fmute ? 'رجّع له المايك' : 'اكتم مايكه عند الكل';
     $('popKick').hidden = !m.room;
@@ -1831,6 +1835,13 @@ function openPopover(uid, anchor) {
   pop.style.top = `${Math.max(8, Math.min(top, innerHeight - h - 8))}px`;
   (sameRoom ? $('popVol') : $('popDm')).focus();
 }
+// The crown under a big card shows or hides the owner's controls.
+$('popAdminBtn').addEventListener('click', () => {
+  const open = $('popover').classList.toggle('adm-open');
+  $('popAdminBtn').setAttribute('aria-expanded', String(open));
+});
+// The big card's box is see-through: a click on its empty edge counts as outside.
+$('popover').addEventListener('click', (e) => { if (e.target === $('popover') && $('popover').classList.contains('center')) closePopover(); });
 function closePopover() {
   popUid = null;
   $('popover').hidden = true;
