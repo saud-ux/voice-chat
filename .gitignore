@@ -4,3 +4,4 @@ node_modules/
 src/static-files.js
 src/owner-hash.js
 owner-link.txt
+test/shots/
