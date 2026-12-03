@@ -928,19 +928,8 @@ function renderStage() {
     tileEls.clear();
     camEls.forEach((c) => { c.video.srcObject = null; });
     camEls.clear();
-    const online = S.members;
-    const inRooms = online.filter((m) => m.room).length;
     const stack = (list, size, max) => `<span class="stack">${list.slice(0, max).map((m) => avatar(m, size)).join('')}${list.length > max ? `<span class="avatar avatar-${size} more">+${num(list.length - max)}</span>` : ''}</span>`;
-    const hour = new Date().getHours();
-    const hello = hour < 12 ? 'صباح الخير' : 'مساء الخير';
-    lobby.innerHTML = `<header class="lobby-hero">
-        <div class="hero-text">
-          <h2>${hello} يا ${esc(S.me.name)}</h2>
-          <p>${online.length > 1 ? `${num(online.length)} متصلين الحين${inRooms ? ` · ${num(inRooms)} في الغرف` : ''}` : 'محد متصل غيرك للحين'}</p>
-        </div>
-        ${online.length ? stack(online, 32, 4) : ''}
-      </header>
-      <div class="lobby-list">${S.rooms
+    lobby.innerHTML = `<div class="lobby-list">${S.rooms
         .map((r) => {
           const ms = membersIn(r.id);
           const who = ms.length

@@ -71,7 +71,7 @@
 }
 [data-theme="neon"] .panel { background: rgba(16, 19, 42, .82); backdrop-filter: blur(8px); }
 [data-theme="neon"] .tile.speaking, [data-theme="neon"] .lobby-room.busy { box-shadow: 0 0 0 1px var(--accent), 0 0 24px rgba(139, 92, 246, .35); }
-[data-theme="majlis"] .brand h1, [data-theme="majlis"] .lobby-hero h2 { color: #f3d29a; }
+[data-theme="majlis"] .brand h1 { color: #f3d29a; }
 
 * { box-sizing: border-box; }
 html, body { height: 100%; }
@@ -254,19 +254,11 @@ a:hover { color: var(--text); }
 .lobby { flex-basis: 100%; display: flex; flex-direction: column; gap: 14px; padding-top: 20px; }
 .lobby:empty { display: none; }
 .stage-head:empty { display: none; }
-.lobby-hero {
-  position: relative; overflow: hidden; display: flex; align-items: center; gap: 14px;
-  padding: 22px 20px; border-radius: calc(var(--r) + 4px); background: var(--hero); border: 1px solid var(--border); box-shadow: var(--shadow);
-}
-.hero-text { min-width: 0; flex: 1; }
-.lobby-hero h2 { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.3; }
-.lobby-hero p { margin: 4px 0 0; color: var(--muted2); font-size: 14px; }
 .stack { display: inline-flex; flex: none; }
 .stack .avatar { flex: none; }
 .stack .avatar { box-shadow: 0 0 0 2px var(--tile); }
 .stack .avatar + .avatar { margin-inline-start: -9px; }
 .stack .more { background: var(--btn) !important; color: var(--muted2); font-size: 11px; }
-.lobby-hero .stack .avatar { box-shadow: 0 0 0 2px rgba(0,0,0,.35); }
 .lobby-list { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
 .lobby-room, .lobby-new {
   all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 14px;
@@ -578,8 +570,6 @@ a:hover { color: var(--text); }
   .bar .btn kbd { display: none; }
   .ptt-hold { margin: 0 12px 12px; }
   .lobby { padding-top: 12px; gap: 12px; }
-  .lobby-hero { padding: 18px 16px; }
-  .lobby-hero h2 { font-size: 19px; }
   .lobby-list { grid-template-columns: minmax(0, 1fr); }
   .lobby-room { padding: 12px; gap: 12px; }
   .lr-icon { width: 46px; height: 46px; }
