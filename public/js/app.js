@@ -3,6 +3,7 @@ import { AudioEngine } from './audio.js';
 import { openMic, aiNoiseSupported } from './mic.js';
 import { WatchParty, parseYouTube } from './watch.js';
 import { cardHtml, faceHtml, showReveal, CardEditor } from './cards.js';
+import { animateTab, swipeTabs, placePill } from './tab-motion.js';
 import { VoiceRecorder, canRecord, voiceHtml, toggleVoice, rebindVoice, fmtDur } from './voice-note.js';
 
 // ---------------------------------------------------------------------------
@@ -1696,8 +1697,10 @@ function renderUnread() {
 }
 
 function setTab(tab) {
+  const from = S.tab;
   S.tab = tab;
   $('app').dataset.tab = tab;
+  animateTab($('app'), from, tab);
   document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-current', String(b.dataset.tab === tab)));
   if (tab === 'chat') {
     const peer = dmPeer(S.conv);
@@ -1709,6 +1712,9 @@ function setTab(tab) {
     box.scrollTop = box.scrollHeight;
   }
 }
+
+swipeTabs($('app'), () => S.tab, setTab);
+placePill($('app'), S.tab);
 
 // ---------------------------------------------------------------------------
 // Speaking indicator + connection quality loops

@@ -68,3 +68,23 @@ dialog[open]::backdrop { animation: m-fade .3s both; backdrop-filter: blur(4px);
   .tdots i:nth-child(3) { animation-delay: .3s; }
   @keyframes m-dot { 0%, 60%, 100% { transform: none; opacity: .45; } 30% { transform: translateY(-4px); opacity: 1; } }
 }
+
+/* Phone tabs: the page leaving stays on screen while it animates out (tab-motion.js). */
+@media (max-width: 900px) {
+  .app { overflow: hidden; perspective: 1200px; }
+  .app > .side, .app > .main, .app > .chat { grid-column: 1; }
+  .app > .tab-out { display: flex !important; pointer-events: none; }
+  .tabs { position: relative; }
+  .tabs button { -webkit-tap-highlight-color: transparent; }
+  .tab-pill { display: none; }
+  .tabs.pill-on .tab-pill {
+    display: block; position: absolute; top: 0; right: 0; height: 54px; width: calc((100% - 12px) / 3);
+    border-radius: var(--r); background: var(--panel); z-index: 0;
+    transform: translateX(calc(var(--i, 1) * -1 * (100% + 6px)));
+  }
+  .tabs.pill-on button { z-index: 1; }
+  .tabs.pill-on button[aria-current="true"] { background: transparent; }
+}
+@media (max-width: 900px) and (prefers-reduced-motion: no-preference) {
+  .tabs.pill-on .tab-pill { transition: transform .35s cubic-bezier(.3, 1.3, .5, 1); }
+}
