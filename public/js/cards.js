@@ -47,12 +47,17 @@ export const BODY_BGS = [
 ];
 const bgOf = (id) => BODY_BGS.find((b) => b[0] === id) || BODY_BGS[0];
 
+// A person's traits are stickers ("😴 نوّام"). The second slot of each entry picks the sticker colour.
+export const STICKER_COLORS = ['#c7d2fe', '#fecdd3', '#fef08a', '#bbf7d0', '#fed7aa', '#e9d5ff'];
+// Older cards kept a 0-100 bar value there; those just take the colours in turn.
+const stickerColor = (v, i) => STICKER_COLORS[Number.isInteger(v) && v >= 0 && v < STICKER_COLORS.length ? v : i % STICKER_COLORS.length];
+
 export function cardHtml(c, size = 'lg') {
   const color = c.color || '#2563eb';
   // The banner gets the whole top of the card: nothing is written over it but the small tag.
   const banner = c.banner ? ` style="background-image:url('${imgUrl(c.banner)}')"` : '';
   const games = (c.games || []).map((g) => `<span>${esc(g)}</span>`).join('');
-  const stats = (c.stats || []).map(([n, v]) => `<div class="pc-sb"><span>${esc(n)}</span><s><u style="width:${Number(v) || 0}%"></u></s><b>${num(Number(v) || 0)}٪</b></div>`).join('');
+  const stats = (c.stats || []).map(([n, v], i) => `<span class="pc-st" style="--sb:${stickerColor(v, i)}">${esc(n)}</span>`).join('');
   const [bgId, , bg, dark] = bgOf(c.bodyBg);
   const img = c.bodyImg ? `;--bi:url('${imgUrl(c.bodyImg)}');--bo:${(Number(c.bodyFade ?? 40) || 40) / 100}` : '';
   return `<div class="pc pc-${size} cf-${esc(c.cardFrame || 'classic')} af-${esc(c.photoFrame || 'classic')} bg-${bgId}${dark ? ' dk' : ''}" style="--c:${esc(color)};--pbg:${bg}${img}">
@@ -305,9 +310,9 @@ export class CardEditor {
     $('fGames').innerHTML = d.games.map((g, i) => `<span>${esc(g)} <button type="button" data-game-del="${i}" aria-label="شيل">✕</button></span>`).join('')
       + (d.games.length < 6 ? '<input id="fGameNew" maxlength="24" placeholder="+ أضف (Enter)">' : '');
     $('fStats').innerHTML = d.stats.map(([n, v], i) => `<div class="adm-srow">
-      <input data-stat-name="${i}" maxlength="16" value="${esc(n)}" placeholder="مثلاً: سهر">
-      <input type="range" data-stat-val="${i}" min="0" max="100" step="5" value="${Number(v) || 0}">
-      <b>${num(Number(v) || 0)}٪</b><button type="button" data-stat-del="${i}" aria-label="شيل">✕</button></div>`).join('');
+      <input data-stat-name="${i}" maxlength="16" value="${esc(n)}" placeholder="مثلاً: 😴 نوّام">
+      <span class="adm-sc">${STICKER_COLORS.map((c, k) => `<button type="button" data-stat-color="${i}" data-k="${k}" style="--sb:${c}" class="${stickerColor(v, i) === c ? 'on' : ''}" aria-label="لون ${k + 1}"></button>`).join('')}</span>
+      <button type="button" data-stat-del="${i}" aria-label="شيل">✕</button></div>`).join('');
     $('addStat').hidden = d.stats.length >= 5;
 
     $('admPreview').innerHTML = cardHtml({ ...d, name: d.name || 'الاسم', owner: acc?.owner }, 'lg');
@@ -412,23 +417,18 @@ export class CardEditor {
         $('admPreview').innerHTML = cardHtml({ ...this.draft, name: this.draft.name || 'الاسم' }, 'lg');
         $('admSaved').textContent = 'ما انحفظ';
         $('admSaved').classList.add('dirty');
-      } else if (t.dataset.statVal != null) {
-        this.draft.stats[Number(t.dataset.statVal)][1] = Number(t.value);
-        t.nextElementSibling.textContent = `${num(t.value)}٪`;
-        this.dirty = true;
-        $('admPreview').innerHTML = cardHtml({ ...this.draft, name: this.draft.name || 'الاسم' }, 'lg');
-        $('admSaved').textContent = 'ما انحفظ';
-        $('admSaved').classList.add('dirty');
       }
     });
     $('fStats').addEventListener('click', (e) => {
+      const sc = e.target.closest('[data-stat-color]');
+      if (sc) { this.draft.stats[Number(sc.dataset.statColor)][1] = Number(sc.dataset.k); this.change(); return; }
       const b = e.target.closest('[data-stat-del]');
       if (!b) return;
       this.draft.stats.splice(Number(b.dataset.statDel), 1);
       this.change();
     });
     $('addStat').onclick = () => {
-      this.draft.stats.push(['', 50]);
+      this.draft.stats.push(['', this.draft.stats.length % STICKER_COLORS.length]);
       this.change();
       $('fStats').querySelector(`[data-stat-name="${this.draft.stats.length - 1}"]`)?.focus();
     };
