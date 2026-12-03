@@ -21,7 +21,7 @@ export function cardHtml(c, size = 'lg') {
   const banner = c.banner ? ` style="background-image:linear-gradient(#0000 20%,#0008),url('${imgUrl(c.banner)}')"` : '';
   const games = (c.games || []).map((g) => `<span>${esc(g)}</span>`).join('');
   const stats = (c.stats || []).map(([n, v]) => `<div class="pc-sb"><span>${esc(n)}</span><s><u style="width:${Number(v) || 0}%"></u></s><b>${num(Number(v) || 0)}٪</b></div>`).join('');
-  return `<div class="pc pc-${size}" style="--c:${esc(color)}">
+  return `<div class="pc pc-${size} cf-${esc(c.cardFrame || 'classic')} af-${esc(c.photoFrame || 'classic')}" style="--c:${esc(color)}">
     <div class="pct${c.banner ? ' bn' : ''}"${banner}>${faceHtml(c, 'pc-av')}
       <div class="pc-who">${tagOf(c) ? `<small>${esc(tagOf(c))}</small>` : ''}<b>${esc(c.name)}</b>${c.nick ? `<span class="nick">${esc(c.nick)}</span>` : ''}</div>
     </div>
@@ -149,7 +149,7 @@ export async function cropPicture(file, kind) {
 // ---------------------------------------------------------------------------
 // Saud's card editor
 // ---------------------------------------------------------------------------
-const blank = () => ({ name: '', tag: null, nick: '', role: '', quote: '', emoji: '', color: '#2563eb', games: [], stats: [], photo: null, banner: null });
+const blank = () => ({ name: '', tag: null, photoFrame: 'classic', cardFrame: 'classic', nick: '', role: '', quote: '', emoji: '', color: '#2563eb', games: [], stats: [], photo: null, banner: null });
 const COLORS = ['#7a3ff0', '#2563eb', '#0f9b8e', '#8e3b8a', '#16a34a', '#b3261e', '#c2410c', '#db2777'];
 
 export class CardEditor {
@@ -193,7 +193,7 @@ export class CardEditor {
     this.from = null;
     const acc = id && this.accounts.find((a) => a.id === id);
     this.draft = acc ? {
-      name: acc.name, tag: acc.tag, owner: acc.owner, nick: acc.nick, role: acc.role, quote: acc.quote, emoji: acc.emoji, color: acc.color || '#2563eb',
+      name: acc.name, tag: acc.tag, owner: acc.owner, photoFrame: acc.photoFrame, cardFrame: acc.cardFrame, nick: acc.nick, role: acc.role, quote: acc.quote, emoji: acc.emoji, color: acc.color || '#2563eb',
       games: [...acc.games], stats: acc.stats.map((x) => [...x]), photo: acc.photo, banner: acc.banner,
     } : { ...blank(), color: COLORS[this.accounts.length % COLORS.length] };
     this.dirty = false;
@@ -209,6 +209,8 @@ export class CardEditor {
     $('fName').value = d.name;
     $('fNick').value = d.nick;
     $('fTag').value = tagOf(d);
+    $('fPhotoFrame').value = d.photoFrame || 'classic';
+    $('fCardFrame').value = d.cardFrame || 'classic';
     $('fRole').value = d.role;
     $('fQuote').value = d.quote;
     $('fEmoji').value = d.emoji;
@@ -331,6 +333,8 @@ export class CardEditor {
     field('fName', 'name');
     field('fNick', 'nick');
     field('fTag', 'tag');
+    field('fPhotoFrame', 'photoFrame');
+    field('fCardFrame', 'cardFrame');
     field('fRole', 'role');
     field('fQuote', 'quote');
     field('fEmoji', 'emoji');

@@ -55,11 +55,15 @@ const newToken = () => {
 const cleanToken = (s) => (/^[a-z0-9]{5}-[a-z0-9]{5}$/.test(String(s ?? '')) ? String(s) : null);
 const cleanText = (s, n) => cut(strip(s), n).trim();
 const cleanColor = (s) => (/^#[0-9a-f]{6}$/i.test(String(s ?? '')) ? String(s).toLowerCase() : '');
+// Frame styles a card can pick for the photo ring and the card outline.
+const FRAMES = { photo: ['classic', 'gold', 'color', 'none'], card: ['classic', 'gold', 'color', 'none'] };
 function cleanCard(m) {
   return {
     name: cleanName(m.name),
     nick: cleanText(m.nick, 30),
     ...(typeof m.tag === 'string' ? { tag: cleanText(m.tag, 30) } : {}),
+    ...(FRAMES.photo.includes(m.photoFrame) ? { photoFrame: m.photoFrame } : {}),
+    ...(FRAMES.card.includes(m.cardFrame) ? { cardFrame: m.cardFrame } : {}),
     role: cleanText(m.role, 80),
     quote: cleanText(m.quote, 80),
     emoji: cleanText(m.emoji, 4),
@@ -72,7 +76,7 @@ function cleanCard(m) {
 }
 // What everyone may see of an account (never the token).
 const publicCard = (acc) => ({
-  id: acc.id, name: acc.name, tag: typeof acc.tag === 'string' ? acc.tag : null, nick: acc.nick || '', role: acc.role || '', quote: acc.quote || '', emoji: acc.emoji || '',
+  id: acc.id, name: acc.name, tag: typeof acc.tag === 'string' ? acc.tag : null, photoFrame: acc.photoFrame || 'classic', cardFrame: acc.cardFrame || 'classic', nick: acc.nick || '', role: acc.role || '', quote: acc.quote || '', emoji: acc.emoji || '',
   color: acc.color || '', games: acc.games || [], stats: acc.stats || [], photo: acc.photo || null, banner: acc.banner || null,
   owner: Boolean(acc.owner),
 });

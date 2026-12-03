@@ -6,7 +6,8 @@
 /* ---------- The card ---------- */
 .pc {
   --c: #2563eb;
-  background: #fff; color: var(--ink); border: 3px solid var(--ink); border-radius: 24px; box-shadow: 7px 7px 0 var(--ink);
+  --cb: var(--ink); --cs: var(--ink); --ring: #fff; --edge: var(--ink);
+  background: #fff; color: var(--ink); border: 3px solid var(--cb); border-radius: 24px; box-shadow: 7px 7px 0 var(--cs);
   overflow: hidden; text-align: start; font-family: 'Readex Pro', sans-serif;
 }
 .pct {
@@ -21,7 +22,7 @@
 .pc-av {
   width: 110px; height: 110px; border-radius: 50%; flex: none; display: grid; place-items: center;
   color: #fff; font: 400 52px 'Lalezar', sans-serif; background-size: cover; background-position: center;
-  box-shadow: 0 0 0 7px #fff, 0 0 0 10px var(--ink), 3px 4px 0 10px var(--ink);
+  box-shadow: 0 0 0 7px var(--ring), 0 0 0 10px var(--edge), 3px 4px 0 10px var(--edge);
   margin: 10px;
 }
 .pc-av.has-photo { color: transparent; }
@@ -39,16 +40,26 @@
 .pc .pc-sb { display: grid; grid-template-columns: 96px minmax(0, 1fr) 40px; gap: 8px; align-items: center; font-size: 12px; font-weight: 700; }
 .pc .pc-sb s { height: 12px; border: 2px solid var(--ink); border-radius: 99px; background: #fff; overflow: hidden; text-decoration: none; display: block; }
 .pc .pc-sb u { display: block; height: 100%; background: var(--c); }
-.pc-sm { border-width: 2.5px; border-radius: 18px; box-shadow: 4px 4px 0 var(--ink); }
+.pc-sm { border-width: 2.5px; border-radius: 18px; box-shadow: 4px 4px 0 var(--cs); }
 .pc-sm .pct { padding: 10px 12px; gap: 10px; }
 .pc-sm .pct b { font-size: 26px; }
-.pc-sm .pc-av { width: 60px; height: 60px; font-size: 28px; margin: 6px; box-shadow: 0 0 0 4px #fff, 0 0 0 6px var(--ink), 2px 3px 0 6px var(--ink); }
+.pc-sm .pc-av { width: 60px; height: 60px; font-size: 28px; margin: 6px; box-shadow: 0 0 0 4px var(--ring), 0 0 0 6px var(--edge), 2px 3px 0 6px var(--edge); }
 .pc-sm .nick { font-size: 13px; }
 .pc-sm .pcb { padding: 8px 12px 10px; }
 .pc-sm .pc-quote { font-size: 15px; margin: 2px 0 6px; }
 .pc-sm .pc-role { font-size: 12px; }
 .pc-sm .pc-sb { grid-template-columns: 70px minmax(0, 1fr) 34px; font-size: 10.5px; }
 .pc-sm .pc-stats { gap: 3px; margin-top: 6px; }
+
+/* Frames the card can pick: photo ring (af-*) and card outline (cf-*). */
+.pc.af-gold { --ring: #ffd54a; --edge: #8a6200; }
+.pc.af-color { --ring: var(--c); --edge: var(--ink); }
+.pc.af-none .pc-av { box-shadow: none; }
+.pc.cf-gold { --cb: #c99a06; --cs: #8a6200; }
+.pc.cf-color { --cb: var(--c); --cs: var(--c); }
+.pc.cf-none { border-color: transparent; box-shadow: none; }
+.pc.cf-none .pct { border-bottom: 0; }
+.pc.cf-gold .pct { border-bottom-color: #c99a06; }
 
 /* The person popover shows their card on top. */
 .popover.has-card { width: 320px; max-height: calc(100vh - 16px); overflow-y: auto; }
@@ -165,7 +176,7 @@
 .adm-form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; margin-top: 14px; }
 .adm-form .full, .adm-ups { grid-column: 1 / -1; }
 .adm-form label, .adm-lbl { display: grid; gap: 4px; font-size: 13px; font-weight: 700; }
-.adm-form input:not([type=range]):not([type=color]), .adm-tags {
+.adm-form input:not([type=range]):not([type=color]), .adm-form select, .adm-tags {
   font: 600 16px 'Readex Pro', sans-serif; color: var(--ink); background: #fff; border: 2.5px solid var(--ink); border-radius: 12px;
   padding: 7px 12px; width: 100%; box-sizing: border-box; outline: none;
 }
