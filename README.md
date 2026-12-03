@@ -33,6 +33,37 @@ https://majlis-saud.hollowzulfi.workers.dev
 - Screen share is always 1080p at 60 fps (up to 6 Mbps).
   Sent as simulcast (full/half/quarter size); the SFU gives each viewer the best size their connection takes.
 
+## Private messages and mentions
+
+- Private messages between two people (the chips above the chat switch between the room chat and
+  each conversation). They reach people who are away too: the unread count waits for them, and
+  they get a notification (at most one a minute per sender). Last 100 messages per pair are kept.
+- `@name` in a room chat: suggestions while typing; the person gets a pop-up with "روح للغرفة"
+  if they're online somewhere else, or a notification if they're away.
+
+## Owner powers
+
+Set the secret `ADMIN_KEY` and open `https://<site>/#admin=<key>` once on each of your devices
+(the key is remembered and removed from the address bar). The owner gets a crown and, from anyone's
+card (tap their tile or their name in the room list):
+
+- mute their mic for everyone (stays until you give it back, even if they reload),
+- kick them out of a room (they can't come back to it for 2 minutes),
+- move them to another room (even a locked one),
+- delete anyone's room message, and lock/unlock any room (only the people inside then can stay or come back).
+
+## Temporary rooms
+
+"غرفة جديدة" makes a room anyone can see and join. Whoever made it can lock it. It deletes itself
+(with its chat and pictures) a minute after it empties (`TEMP_ROOM_GRACE_MS` to change). At most 6 at a time.
+
+## Watch YouTube together
+
+"يوتيوب" in the call bar: paste a link and it plays for everyone in the room at the same moment.
+Anyone can pause, skip ±10 s, drag the timeline or stop it; people who come in later join at the same spot.
+Each person has their own video volume, and deafening yourself mutes the video too. Videos whose owners
+block embedding can't play (shown as a message).
+
 ## Installable app and notifications
 
 - `manifest.webmanifest` + `sw.js` make the site installable (Android/desktop install button, iPhone "Add to Home Screen").
@@ -55,6 +86,7 @@ npx wrangler secret put SFU_APP_SECRET
 npx wrangler secret put TURN_KEY_ID          # optional
 npx wrangler secret put TURN_KEY_API_TOKEN   # optional
 npx wrangler secret put VAPID_PRIVATE_JWK    # for notifications
+npx wrangler secret put ADMIN_KEY            # the owner's link: /#admin=<key>
 npx wrangler deploy
 ```
 
@@ -69,7 +101,10 @@ mute, per-person volume, push-to-talk, screen share, room switching and the phon
 npm run dev &
 node test/e2e.cjs http://127.0.0.1:8787 --fake-sfu   # local, with an in-browser stand-in for the SFU
 node test/e2e.cjs https://<your-worker>.workers.dev  # against the real deployment
+node test/features.e2e.cjs http://127.0.0.1:8787 --fake-sfu  # owner powers, private messages, mentions,
+                                                            # temporary rooms, YouTube together
 node test/push.test.mjs                              # notification encryption vs. the RFC 8291 example
 ```
 
-For the local notification test, `.dev.vars` needs `VAPID_PRIVATE_JWK='…'` and `PUSH_ALLOW_HTTP=1`.
+For the local tests, `.dev.vars` needs `VAPID_PRIVATE_JWK='…'`, `PUSH_ALLOW_HTTP=1`,
+`ADMIN_KEY='local-test-admin-key'` and `TEMP_ROOM_GRACE_MS=3000`.

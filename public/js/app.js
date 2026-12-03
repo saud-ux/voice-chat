@@ -1,6 +1,7 @@
 import { SfuConnection } from './sfu.js';
 import { AudioEngine } from './audio.js';
 import { openMic, aiNoiseSupported } from './mic.js';
+import { WatchParty, parseYouTube } from './watch.js';
 
 // ---------------------------------------------------------------------------
 // State
@@ -70,22 +71,51 @@ const S = {
   pulled: new Map(), // key -> { mid, kind, uid }
   failed: new Map(), // key -> retry-after timestamp
   screenVideo: new Map(), // uid -> MediaStreamTrack
-  chat: [],
+  conv: 'room', // which chat is open: the room's, or "dm:<person id>"
+  chats: new Map(), // conversation -> messages (loaded ones)
+  dms: new Map(), // person id -> { name, ts, unread }
+  people: new Map(), // everyone who has used the site: id -> name
+  roomUnread: 0,
   replyTo: null,
-  typing: new Map(), // uid -> { name, until }
-  unread: 0,
+  typing: new Map(), // "<conversation>|<uid>" -> { name, until, ch }
+  admin: false,
+  adminKey: store.get('adminKey', null),
+  fmute: false,
   installPrompt: null,
   invite: new URLSearchParams(location.search).get('room'),
+  inviteDm: new URLSearchParams(location.search).get('dm'),
   tab: 'call',
   speaking: new Set(),
   rtt: null,
 };
+// The messages of whichever conversation is open.
+Object.defineProperty(S, 'chat', {
+  get: () => S.chats.get(S.conv) || [],
+  set: (v) => S.chats.set(S.conv, v),
+});
+
+// The owner's link (…/#admin=<key>) is remembered on this device and then hidden from the address bar.
+{
+  const key = new URLSearchParams(location.hash.slice(1)).get('admin');
+  if (key) {
+    S.adminKey = key;
+    store.set('adminKey', key);
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+}
 if (!S.me.id) {
   S.me.id = (crypto.randomUUID?.() || String(Math.random()).slice(2) + Date.now()).replace(/[^A-Za-z0-9]/g, '').slice(0, 24);
   store.set('id', S.me.id);
 }
 
 const audio = new AudioEngine();
+// Watching YouTube together: lives at the top of the screens area.
+const watch = new WatchParty({
+  box: document.getElementById('screens'),
+  send: (op, extra = {}) => send({ t: 'watch', op, ...extra }),
+  toast: (text, opts) => toast(text, opts),
+  icon: (name, cls) => icon(name, cls),
+});
 const canShare = Boolean(navigator.mediaDevices?.getDisplayMedia) && !IS_PHONE;
 const isTouch = matchMedia('(pointer: coarse)').matches;
 
@@ -139,6 +169,7 @@ function connect() {
     renderNet();
     clearInterval(pingTimer);
     pingTimer = setInterval(() => ws.readyState === 1 && ws.send('ping'), 25000);
+    if (S.adminKey) send({ t: 'auth', key: S.adminKey });
     // Back in after a network blip: tell the server where we are again.
     if (S.room && !S.joining) sendJoin();
   };
@@ -180,41 +211,88 @@ function sendJoin() {
   send({ t: 'join', room: S.room, ...mediaInfo(), muted: S.muted || S.deaf, deaf: S.deaf });
 }
 
+const roomName = (id) => roomById(id)?.name ?? '';
+const personName = (id) => S.members.find((m) => m.id === id)?.name || S.people.get(id) || S.dms.get(id)?.name || '؟';
+// Is this conversation on screen right now?
+const convVisible = (ch) => S.conv === ch && !(matchMedia('(max-width: 900px)').matches && S.tab !== 'chat');
+
 function onServer(m) {
   switch (m.t) {
     case 'welcome':
       S.rooms = m.rooms;
+      S.people = new Map((m.people || []).map((p) => [p.id, p.name]));
+      S.dms = new Map((m.dms || []).map((d) => [d.peer, { name: d.name, ts: d.ts, unread: d.unread }]));
       setMembers(m.members, true);
       syncPush();
       showInvite();
+      if (S.inviteDm) { const peer = S.inviteDm; S.inviteDm = null; history.replaceState(null, '', location.pathname); openDm(peer); }
+      renderConvs();
+      renderUnread();
       break;
     case 'members':
       setMembers(m.members, false);
       break;
-    case 'history':
-      if (m.room === S.room) {
-        S.chat = m.msgs || [];
-        renderChat();
-      }
+    case 'rooms':
+      S.rooms = m.rooms;
+      if (S.room && !roomById(S.room)) leaveRoom({ silent: true });
+      render();
+      renderConvs();
       break;
+    case 'history': {
+      const ch = m.ch === 'room' ? 'room' : m.ch;
+      if (ch === 'room' && m.room !== S.room) break;
+      S.chats.set(ch, m.msgs || []);
+      if (S.conv === ch) renderChat();
+      break;
+    }
     case 'chat':
-      if (m.room === S.room) {
-        S.typing.delete(m.msg.uid);
-        renderTyping();
-        addChat(m.msg);
-      }
+      if (m.ch === 'room' && m.room !== S.room) break;
+      S.typing.delete(`${m.ch}|${m.msg.uid}`);
+      renderTyping();
+      onChat(m.ch, m.msg);
       break;
     case 'chat-update':
-      if (m.room === S.room) updateChat(m.msg);
+      if (m.ch === 'room' && m.room !== S.room) break;
+      updateChat(m.ch, m.msg);
       break;
     case 'chat-del':
-      if (m.room === S.room) removeChat(m.id);
+      if (m.ch === 'room' && m.room !== S.room) break;
+      removeChat(m.ch, m.id);
       break;
     case 'typing':
-      if (m.room === S.room && m.uid !== S.me.id) {
-        S.typing.set(m.uid, { name: m.name, until: Date.now() + 4000 });
+      if (m.ch === 'room' && m.room !== S.room) break;
+      if (m.uid !== S.me.id) {
+        S.typing.set(`${m.ch}|${m.uid}`, { name: m.name, until: Date.now() + 4000, ch: m.ch });
         renderTyping();
       }
+      break;
+    case 'mention': showMention(m); break;
+    case 'kicked':
+      if (S.room === m.room || S.joining) leaveRoom({ silent: true });
+      toast(`${m.by} طلّعك من الغرفة`, { error: true, ms: 5000 });
+      break;
+    case 'move':
+      toast(`${m.by} نقلك إلى ${roomName(m.room)}`);
+      joinRoom(m.room, { moved: true });
+      break;
+    case 'join-denied':
+      if (S.room === m.room) leaveRoom({ silent: true });
+      toast(m.reason === 'locked' ? 'الغرفة مقفولة.' : m.reason === 'kicked' ? 'طلّعوك من هذي الغرفة. تقدر ترجع بعد دقيقتين.' : 'الغرفة انحذفت.', { error: true });
+      break;
+    case 'room-created':
+      joinRoom(m.room);
+      break;
+    case 'notice':
+      if (m.code === 'too_many_rooms') toast('فيه غرف مؤقتة كثير. ادخلوا وحدة منها أو انتظروا تنحذف.', { error: true });
+      break;
+    case 'auth':
+      if (m.ok && !S.admin) toast('هلا بصاحب المجلس 👑 عندك صلاحيات المشرف.');
+      if (!m.ok) { S.adminKey = null; store.set('adminKey', null); }
+      S.admin = m.ok;
+      render();
+      break;
+    case 'watch':
+      if (m.room === S.room) watch.set(m.state, m.now);
       break;
   }
 }
@@ -222,6 +300,13 @@ function onServer(m) {
 function setMembers(members, initial) {
   const before = new Set(S.room ? membersIn(S.room).map((m) => m.id) : []);
   S.members = members;
+  for (const m of members) S.people.set(m.id, m.name);
+  const fmute = Boolean(members.find((m) => m.id === S.me.id)?.fmute);
+  if (fmute !== S.fmute) {
+    S.fmute = fmute;
+    applyMicGate();
+    if (!initial) toast(fmute ? 'المشرف كتم مايكك.' : 'المشرف رجّع لك المايك.', { error: fmute });
+  }
   if (S.room && !initial) {
     const now = membersIn(S.room).map((m) => m.id);
     const joined = now.some((id) => id !== S.me.id && !before.has(id));
@@ -280,21 +365,31 @@ function watchConnection(conn) {
   });
 }
 
-async function joinRoom(roomId) {
+async function joinRoom(roomId, { moved = false } = {}) {
   if (S.replaced || S.joining || S.room === roomId) return;
+  const room = roomById(roomId);
+  if (!room) return;
+  if (room.locked && !S.admin && !moved) {
+    toast(`الغرفة مقفولة${room.lockedBy ? ` (قفلها ${room.lockedBy})` : ''}.`, { error: true });
+    return;
+  }
   audio.ensure();
   S.joining = true;
   try {
     if (S.room) await leaveRoom({ silent: true });
     S.room = roomId;
     S.micTx = null;
-    S.chat = [];
-    S.unread = 0;
+    S.chats.set('room', []);
+    S.roomUnread = 0;
     S.typing.clear();
+    // Entering a room shows its chat; private conversations stay one tap away.
+    if (S.conv !== 'room') hideMention();
+    S.conv = 'room';
     clearReply();
     setTab('call');
     render();
     renderChat();
+    renderConvs();
 
     const ice = await getIce();
     S.pub = new SfuConnection(ice);
@@ -370,12 +465,16 @@ async function leaveRoom({ silent = false } = {}) {
   audio.removeAll();
   screenCards.forEach((c) => c.el.remove());
   screenCards.clear();
-  S.chat = [];
+  S.chats.delete('room');
+  S.roomUnread = 0;
   S.typing.clear();
-  clearReply();
+  if (S.conv === 'room') clearReply();
+  watch.close();
   if (!silent && wasIn) audio.beep('leave');
   render();
   renderChat();
+  renderConvs();
+  renderUnread();
 }
 
 async function recover(message = 'انقطع الصوت، نرجّع الاتصال…') {
@@ -400,7 +499,7 @@ function wantedTracks() {
   if (!S.room) return want;
   for (const m of membersIn(S.room)) {
     if (m.id === S.me.id || !m.sessionId) continue;
-    if (m.mic) want.set(`${m.sessionId}/${m.mic}`, { kind: 'mic', uid: m.id, sessionId: m.sessionId, trackName: m.mic });
+    if (m.mic && !m.fmute) want.set(`${m.sessionId}/${m.mic}`, { kind: 'mic', uid: m.id, sessionId: m.sessionId, trackName: m.mic });
     if (m.screen && S.watching.has(m.id)) {
       want.set(`${m.sessionId}/${m.screen.video}`, { kind: 'screen', uid: m.id, sessionId: m.sessionId, trackName: m.screen.video, simulcast: Boolean(m.screen.sim) });
       if (m.screen.audio) {
@@ -430,7 +529,7 @@ async function reconcile() {
 }
 
 async function reconcileOnce() {
-  const sub = S.sub;
+  let sub = S.sub;
   if (!sub) return;
   const want = wantedTracks();
 
@@ -443,7 +542,17 @@ async function reconcileOnce() {
       detachTrack(k, p);
       S.pulled.delete(k);
     }
-    if (mids.length) await sub.closeMids(mids).catch((e) => console.warn('close', e));
+    if (!S.pulled.size) {
+      // Nothing left to receive. Browsers refuse to renegotiate a connection with every track
+      // closed, which would break receiving the next time someone talks; start a fresh one instead.
+      const fresh = new SfuConnection(sub.pc.getConfiguration().iceServers);
+      watchConnection(fresh);
+      S.sub = fresh;
+      sub.close();
+      sub = fresh;
+    } else if (mids.length) {
+      await sub.closeMids(mids).catch((e) => console.warn('close', e));
+    }
   }
   if (sub !== S.sub) return;
 
@@ -496,7 +605,7 @@ function applyVolumes(uid) {
 // ---------------------------------------------------------------------------
 // Mic, deafen, push-to-talk
 // ---------------------------------------------------------------------------
-const transmitting = () => Boolean(S.micStream) && !S.muted && !S.deaf && (S.settings.mode !== 'ptt' || S.pttDown);
+const transmitting = () => Boolean(S.micStream) && !S.fmute && !S.muted && !S.deaf && (S.settings.mode !== 'ptt' || S.pttDown);
 
 function applyMicGate(track = S.mic?.track) {
   // Disabled tracks still send silence, which keeps the SFU publication alive.
@@ -505,6 +614,7 @@ function applyMicGate(track = S.mic?.track) {
 
 function toggleMute() {
   audio.ensure();
+  if (S.fmute) { toast('المشرف كاتم مايكك.', { error: true }); return; }
   if (S.deaf) { S.deaf = false; S.muted = false; audio.setDeaf(false); }
   else S.muted = !S.muted;
   store.set('muted', S.muted);
@@ -519,6 +629,7 @@ function toggleDeaf() {
   S.deaf = !S.deaf;
   if (S.deaf) audio.beep('mute');
   audio.setDeaf(S.deaf);
+  watch.setDeaf(S.deaf);
   if (!S.deaf) audio.beep('unmute');
   applyMicGate();
   send({ t: 'state', muted: S.muted || S.deaf, deaf: S.deaf });
@@ -643,7 +754,7 @@ function memberStatusIcons(m) {
   const parts = [];
   if (m.screen) parts.push(icon('screen', 'live'));
   if (m.deaf) parts.push(icon('head-off', 'off'));
-  else if (m.muted || !m.mic) parts.push(icon('mic-off', 'off'));
+  else if (m.fmute || m.muted || !m.mic) parts.push(icon('mic-off', 'off'));
   return parts.join('');
 }
 
@@ -658,8 +769,9 @@ function renderMe() {
   st.title = 'غيّر حالتك';
 }
 
-const miniHtml = (m) => `<div class="mini${S.speaking.has(m.id) ? ' speaking' : ''}" data-speak="${esc(m.id)}">${avatar(m, 24)}
-  <span class="who"><span class="who-name">${esc(m.name)}</span>${m.status ? `<small>${esc(m.status)}</small>` : ''}</span>${memberStatusIcons(m)}</div>`;
+const crown = (m) => (m.admin ? `<span class="crown" title="صاحب المجلس">${icon('crown')}</span>` : '');
+const miniHtml = (m) => `<div class="mini${S.speaking.has(m.id) ? ' speaking' : ''}${m.id === S.me.id ? ' self' : ''}" data-speak="${esc(m.id)}" data-person="${esc(m.id)}" title="${esc(m.name)}">${avatar(m, 24)}
+  <span class="who"><span class="who-name">${esc(m.name)}${crown(m)}</span>${m.status ? `<small>${esc(m.status)}</small>` : ''}</span>${memberStatusIcons(m)}</div>`;
 
 function renderRooms() {
   const idle = S.members.filter((m) => !m.room);
@@ -668,7 +780,7 @@ function renderRooms() {
       const ms = membersIn(r.id);
       const current = r.id === S.room;
       return `<button type="button" class="room${current ? ' current' : ''}" data-room="${r.id}" ${current ? 'aria-current="true"' : ''}>
-        <div class="room-top">${icon(r.icon)}<span>${esc(r.name)}</span><span class="room-count">${num(ms.length)}</span></div>
+        <div class="room-top">${icon(r.icon || 'hash')}<span class="room-name">${esc(r.name)}</span>${r.locked ? icon('lock', 'room-lock') : ''}<span class="room-count">${num(ms.length)}</span></div>
         ${ms.length ? `<div class="room-members">${ms.map(miniHtml).join('')}</div>` : ''}
       </button>`;
     })
@@ -676,6 +788,8 @@ function renderRooms() {
     ? `<div class="idle"><div class="section-label">بالمجلس بدون غرفة · ${num(idle.length)}</div>${idle.map(miniHtml).join('')}</div>`
     : '');
 }
+
+const canManage = (room) => Boolean(room) && (S.admin || (room.temp && room.owner === S.me.id));
 
 function renderStage() {
   const head = $('stageHead');
@@ -688,9 +802,9 @@ function renderStage() {
       .map((r) => {
         const ms = membersIn(r.id);
         return `<button type="button" class="lobby-room" data-room="${r.id}">
-          <div class="room-top">${icon(r.icon)}<span>${esc(r.name)}</span><span class="room-count">${num(ms.length)}</span></div>
+          <div class="room-top">${icon(r.icon || 'hash')}<span class="room-name">${esc(r.name)}</span>${r.locked ? icon('lock', 'room-lock') : ''}<span class="room-count">${num(ms.length)}</span></div>
           ${ms.length ? `<div class="faces">${ms.map((m) => avatar(m, 32)).join('')}</div>` : '<div class="empty">ما فيها أحد للحين</div>'}
-          <span class="go">ادخل الغرفة</span>
+          <span class="go">${r.locked ? 'مقفولة' : 'ادخل الغرفة'}</span>
         </button>`;
       })
       .join('');
@@ -706,7 +820,8 @@ function renderStage() {
     quality = `<span class="pill push${S.rtt >= 250 ? ' warn' : ''}" title="${S.rtt}ms">${label}</span>`;
   }
   head.innerHTML = `<h2>${icon(room?.icon || 'pad')}<span>${esc(room?.name || '')}</span></h2>
-    <span class="pill">${num(ms.length)} متصلين</span>${quality}`;
+    <span class="pill">${num(ms.length)} متصلين</span>${room?.locked ? `<span class="pill warn">${icon('lock')}مقفولة</span>` : ''}${quality}
+    ${canManage(room) ? `<button type="button" class="icon-btn" data-lock="${room.locked ? 'off' : 'on'}" title="${room.locked ? 'افتح الغرفة' : 'اقفل الغرفة: محد يدخل غير اللي فيها'}" aria-label="${room.locked ? 'افتح الغرفة' : 'اقفل الغرفة'}">${icon(room.locked ? 'unlock' : 'lock')}</button>` : ''}`;
 
   // Me first, then everyone else.
   const ordered = [...ms].sort((a, b) => (a.id === S.me.id ? -1 : b.id === S.me.id ? 1 : 0));
@@ -718,7 +833,7 @@ function renderStage() {
       return `<button type="button" class="tile${self ? ' self' : ''}${S.speaking.has(m.id) ? ' speaking' : ''}" data-uid="${esc(m.id)}" data-speak="${esc(m.id)}" ${self ? 'tabindex="-1"' : `aria-label="صوت ${esc(m.name)}"`}>
         <span class="tile-badges">${memberStatusIcons(m)}</span>${volNote}
         ${avatar(m, 64)}
-        <span class="tile-name">${esc(m.name)}${self ? ' (أنت)' : ''}</span>
+        <span class="tile-name">${esc(m.name)}${crown(m)}${self ? ' (أنت)' : ''}</span>
         ${m.status ? `<span class="tile-status">${esc(m.status)}</span>` : ''}
       </button>`;
     })
@@ -782,12 +897,12 @@ function renderBar() {
   $('bar').hidden = !inRoom;
   const mic = $('micBtn');
   const hasMic = Boolean(S.micStream);
-  const micOn = hasMic && !S.muted && !S.deaf;
+  const micOn = hasMic && !S.fmute && !S.muted && !S.deaf;
   mic.className = `btn ${micOn ? 'on' : 'off'}`;
   mic.setAttribute('aria-pressed', String(micOn));
   mic.disabled = !hasMic && !S.joining;
   mic.querySelector('use').setAttribute('href', micOn ? '#i-mic' : '#i-mic-off');
-  mic.querySelector('span').textContent = !hasMic && !S.joining ? 'بدون مايك' : micOn ? 'المايك' : 'المايك مقفول';
+  mic.querySelector('span').textContent = !hasMic && !S.joining ? 'بدون مايك' : S.fmute ? 'مكتوم من المشرف' : micOn ? 'المايك' : 'المايك مقفول';
 
   const deaf = $('deafBtn');
   deaf.className = `btn${S.deaf ? ' off' : ''}`;
@@ -808,6 +923,8 @@ function renderBar() {
   share.className = `btn${sharing ? ' on' : ''}`;
   share.setAttribute('aria-pressed', String(sharing));
   share.querySelector('span').textContent = sharing ? 'أوقف المشاركة' : 'شارك شاشتك';
+
+  $('watchBtn').hidden = !inRoom;
 }
 
 function renderNet() {
@@ -820,8 +937,21 @@ function renderNet() {
 const nearBottom = (box) => box.scrollHeight - box.scrollTop - box.clientHeight < 80;
 const snippet = (m) => [m.text, m.img ? '📷 صورة' : ''].filter(Boolean).join(' · ');
 
+// "@name" becomes a highlighted chip; the server already decided who was mentioned.
+function withMentions(html, msg) {
+  if (!msg.mentions?.length) return html;
+  const names = [...new Set(msg.mentions.map((id) => personName(id)).filter((n) => n && n !== '؟'))].sort((a, b) => b.length - a.length);
+  for (const name of names) {
+    const at = `@${esc(name)}`;
+    html = html.split(at).join(`<span class="at${name === S.me.name ? ' me' : ''}">${at}</span>`);
+  }
+  return html;
+}
+
 function msgHtml(msg, prev) {
   const mine = msg.uid === S.me.id;
+  const canDel = mine || (S.admin && S.conv === 'room');
+  const mentioned = !mine && msg.mentions?.includes(S.me.id);
   const cont = prev && prev.uid === msg.uid && msg.ts - prev.ts < 3 * 60 * 1000 && !msg.reply;
   const reply = msg.reply
     ? `<button type="button" class="quote" data-jump="${esc(msg.reply.id)}"><b>${esc(msg.reply.name)}</b><span>${esc(snippet(msg.reply))}</span></button>`
@@ -838,31 +968,43 @@ function msgHtml(msg, prev) {
     <button type="button" data-emojis aria-label="تفاعل" title="تفاعل">😀</button>
     <span class="emoji-row">${REACTIONS.map((e) => `<button type="button" data-react="${e}" aria-label="تفاعل ${e}">${e}</button>`).join('')}</span>
     <button type="button" data-reply aria-label="رد" title="رد">${icon('reply')}</button>
-    ${mine ? `<button type="button" data-del aria-label="احذف" title="احذف">${icon('trash')}</button>` : ''}</div>`;
-  return `<div class="msg${cont ? ' cont' : ''}${mine ? ' mine' : ''}" data-mid="${esc(msg.id)}">
+    ${canDel ? `<button type="button" data-del aria-label="احذف" title="${mine ? 'احذف' : 'احذفها (مشرف)'}">${icon('trash')}</button>` : ''}</div>`;
+  return `<div class="msg${cont ? ' cont' : ''}${mine ? ' mine' : ''}${mentioned ? ' mentioned' : ''}" data-mid="${esc(msg.id)}">
     ${avatar({ id: msg.uid, name: msg.name }, 36)}
     <div class="msg-body">
       <div class="msg-meta"><b>${esc(msg.name)}</b><time>${timeOf(msg.ts)}</time></div>
-      ${reply}${msg.text ? `<p>${linkify(msg.text)}</p>` : ''}${img}${reacts}
+      ${reply}${msg.text ? `<p>${withMentions(linkify(msg.text), msg)}</p>` : ''}${img}${reacts}
     </div>
     ${actions}
   </div>`;
 }
+
+const dmPeer = (ch) => (ch.startsWith('dm:') ? ch.slice(3) : null);
+// Can I write in the open conversation?
+const canWrite = () => (S.conv === 'room' ? Boolean(S.room) : S.chats.has(S.conv));
 
 function renderChat({ keepScroll = false } = {}) {
   const box = $('msgs');
   const input = $('chatInput');
   const stick = !keepScroll || nearBottom(box);
   const top = box.scrollTop;
-  $('chatTitle').textContent = S.room ? `دردشة ${roomById(S.room)?.name ?? 'الغرفة'}` : 'دردشة الغرفة';
-  input.disabled = !S.room;
-  $('imgInput').disabled = !S.room;
-  $('attachBtn').classList.toggle('disabled', !S.room);
-  input.placeholder = S.room ? 'اكتب رسالة…' : 'ادخل غرفة عشان تكتب';
-  if (!S.room) {
+  const peer = dmPeer(S.conv);
+  $('chatTitle').textContent = peer
+    ? `خاص مع ${personName(peer)}`
+    : S.room ? `دردشة ${roomById(S.room)?.name ?? 'الغرفة'}` : 'دردشة الغرفة';
+  const ok = canWrite();
+  input.disabled = !ok;
+  $('imgInput').disabled = !ok;
+  $('attachBtn').classList.toggle('disabled', !ok);
+  input.placeholder = peer ? `اكتب لـ ${personName(peer)}…` : S.room ? 'اكتب رسالة… (@ عشان تمنشن أحد)' : 'ادخل غرفة عشان تكتب';
+  if (!peer && !S.room) {
     box.innerHTML = '<p class="chat-empty">ادخل غرفة عشان تشوف دردشتها وتكتب فيها.</p>';
+  } else if (peer && !S.chats.has(S.conv)) {
+    box.innerHTML = '<p class="chat-empty">يحمّل المحادثة…</p>';
   } else if (!S.chat.length) {
-    box.innerHTML = '<p class="chat-empty">ما فيه رسائل للحين. ابدأ السالفة!</p>';
+    box.innerHTML = peer
+      ? `<p class="chat-empty">ابدأ السالفة مع ${esc(personName(peer))}. الرسائل هنا تشوفونها أنتم الاثنين بس.</p>`
+      : '<p class="chat-empty">ما فيه رسائل للحين. ابدأ السالفة!</p>';
   } else {
     box.innerHTML = S.chat.map((m, i) => msgHtml(m, S.chat[i - 1])).join('');
     box.scrollTop = stick ? box.scrollHeight : top;
@@ -871,50 +1013,85 @@ function renderChat({ keepScroll = false } = {}) {
   renderUnread();
 }
 
-function addChat(msg) {
-  const box = $('msgs');
-  const stick = nearBottom(box);
-  const prev = S.chat[S.chat.length - 1];
-  S.chat.push(msg);
-  if (S.chat.length === 1) box.innerHTML = '';
-  box.insertAdjacentHTML('beforeend', msgHtml(msg, prev));
-  if (stick || msg.uid === S.me.id) box.scrollTop = box.scrollHeight;
-  // Pictures change height once loaded; keep the newest message in view.
-  box.lastElementChild?.querySelector('img')?.addEventListener('load', () => {
-    if (stick || msg.uid === S.me.id) box.scrollTop = box.scrollHeight;
-  }, { once: true });
-  const chatHidden = matchMedia('(max-width: 900px)').matches && S.tab !== 'chat';
-  if (msg.uid !== S.me.id && (chatHidden || document.hidden)) {
-    if (chatHidden) S.unread++;
-    audio.beep('message');
+// A new message in any conversation.
+function onChat(ch, msg) {
+  const mine = msg.uid === S.me.id;
+  const peer = dmPeer(ch);
+  let dm = null;
+  if (peer) {
+    dm = S.dms.get(peer) || { name: personName(peer), ts: 0, unread: 0 };
+    dm.ts = msg.ts;
+    if (!mine) dm.name = msg.name;
+    S.dms.set(peer, dm);
   }
+  const list = S.chats.get(ch);
+  if (list) {
+    if (S.conv === ch) {
+      const box = $('msgs');
+      const stick = nearBottom(box);
+      const prev = list[list.length - 1];
+      list.push(msg);
+      if (list.length === 1) box.innerHTML = '';
+      box.insertAdjacentHTML('beforeend', msgHtml(msg, prev));
+      if (stick || mine) box.scrollTop = box.scrollHeight;
+      // Pictures change height once loaded; keep the newest message in view.
+      box.lastElementChild?.querySelector('img')?.addEventListener('load', () => {
+        if (stick || mine) box.scrollTop = box.scrollHeight;
+      }, { once: true });
+    } else {
+      list.push(msg);
+    }
+  }
+  if (!mine) {
+    const seen = convVisible(ch);
+    if (!seen) {
+      if (dm) dm.unread++;
+      else S.roomUnread++;
+    } else if (peer) {
+      send({ t: 'dm-read', peer });
+    }
+    if (!seen || document.hidden) audio.beep('message');
+    if (dm && !seen && S.conv !== ch) dmToast(peer, msg);
+  }
+  renderConvs();
   renderUnread();
 }
 
-function updateChat(msg) {
-  const i = S.chat.findIndex((m) => m.id === msg.id);
+function dmToast(peer, msg) {
+  const el = toast('', { ms: 7000 });
+  el.classList.add('action');
+  el.innerHTML = `<span><b>${esc(msg.name)}</b> (خاص): ${esc(snippet(msg).slice(0, 80))}</span>
+    <button type="button" class="btn btn-accent">افتح</button>`;
+  el.querySelector('button').addEventListener('click', () => { el.remove(); openDm(peer); });
+}
+
+function updateChat(ch, msg) {
+  const list = S.chats.get(ch);
+  const i = list ? list.findIndex((m) => m.id === msg.id) : -1;
   if (i < 0) return;
-  S.chat[i] = msg;
+  list[i] = msg;
+  if (S.conv !== ch) return;
   const el = $('msgs').querySelector(`[data-mid="${CSS.escape(msg.id)}"]`);
   if (!el) return;
   const box = $('msgs');
   const stick = nearBottom(box);
-  el.outerHTML = msgHtml(msg, S.chat[i - 1]);
+  el.outerHTML = msgHtml(msg, list[i - 1]);
   if (stick) box.scrollTop = box.scrollHeight;
 }
 
-function removeChat(id) {
-  const before = S.chat.length;
-  S.chat = S.chat.filter((m) => m.id !== id);
-  if (S.chat.length === before) return;
+function removeChat(ch, id) {
+  const list = S.chats.get(ch);
+  if (!list || !list.some((m) => m.id === id)) return;
+  S.chats.set(ch, list.filter((m) => m.id !== id));
+  if (S.conv !== ch) return;
   if (S.replyTo?.id === id) clearReply();
   renderChat({ keepScroll: true });
 }
 
 function renderTyping() {
   const now = Date.now();
-  for (const [uid, t] of S.typing) if (t.until < now) S.typing.delete(uid);
-  const names = [...S.typing.values()].map((t) => t.name);
+  for (const [k, t] of S.typing) if (t.until < now) S.typing.delete(k);
+  const names = [...S.typing.values()].filter((t) => t.ch === S.conv).map((t) => t.name);
   const el = $('typing');
   el.textContent = !names.length ? ''
     : names.length === 1 ? `${names[0]} يكتب…`
@@ -926,10 +1103,130 @@ setInterval(() => { if (S.typing.size) renderTyping(); }, 1000);
 let lastTypingSent = 0;
 function noteTyping() {
   const now = Date.now();
-  if (!S.room || now - lastTypingSent < 2500) return;
+  if (!canWrite() || now - lastTypingSent < 2500) return;
   lastTypingSent = now;
-  send({ t: 'typing' });
+  send({ t: 'typing', ch: S.conv });
 }
+
+// Conversations: the room's chat plus private ones --------------------------
+function renderConvs() {
+  const dms = [...S.dms].sort((a, b) => b[1].ts - a[1].ts);
+  const badge = (n) => (n ? `<i class="badge">${num(n)}</i>` : '');
+  $('convs').innerHTML = [
+    `<button type="button" class="conv${S.conv === 'room' ? ' on' : ''}" data-conv="room">${icon('hash')}<span>${S.room ? esc(roomName(S.room)) : 'الغرفة'}</span>${badge(S.roomUnread)}</button>`,
+    ...dms.map(([peer, d]) => `<button type="button" class="conv${S.conv === `dm:${peer}` ? ' on' : ''}" data-conv="dm:${esc(peer)}" title="خاص مع ${esc(d.name)}">${avatar({ id: peer, name: d.name }, 20)}<span>${esc(d.name)}</span>${badge(d.unread)}</button>`),
+    `<button type="button" class="conv conv-new" data-dm-new title="ابدأ رسالة خاصة">${icon('plus')}<span>خاص</span></button>`,
+  ].join('');
+  $('convs').querySelector('.conv.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+function setConv(ch) {
+  if (S.conv !== ch) { clearReply(); hideMention(); }
+  S.conv = ch;
+  const peer = dmPeer(ch);
+  if (!peer) S.roomUnread = 0;
+  else {
+    if (!S.dms.has(peer)) S.dms.set(peer, { name: personName(peer), ts: 0, unread: 0 });
+    const d = S.dms.get(peer);
+    if (!S.chats.has(ch)) send({ t: 'open', ch });
+    else if (d.unread) send({ t: 'dm-read', peer });
+    d.unread = 0;
+  }
+  renderChat();
+  renderConvs();
+}
+
+function openDm(peer) {
+  if (!peer || peer === S.me.id) return;
+  if (!S.people.has(peer) && !S.dms.has(peer)) { toast('ما لقينا هالشخص.', { error: true }); return; }
+  setConv(`dm:${peer}`);
+  if (matchMedia('(max-width: 900px)').matches) setTab('chat');
+  if (!isTouch) $('chatInput').focus();
+}
+
+function renderDmPeople() {
+  const online = new Set(S.members.map((m) => m.id));
+  const people = [...S.people].filter(([id]) => id !== S.me.id)
+    .sort((a, b) => (online.has(b[0]) - online.has(a[0])) || a[1].localeCompare(b[1], 'ar'));
+  $('dmPeople').innerHTML = people.length
+    ? people.map(([id, name]) => {
+      const m = S.members.find((x) => x.id === id);
+      const where = m ? (m.room ? `في ${esc(roomName(m.room))}` : 'متصل') : 'مو موجود الحين';
+      return `<button type="button" class="person" data-dm-peer="${esc(id)}">${avatar({ id, name }, 32)}<span class="who"><b>${esc(name)}</b><small class="${m ? 'on' : ''}">${where}</small></span></button>`;
+    }).join('')
+    : '<p class="hint">ما فيه أحد ثاني دخل المجلس للحين.</p>';
+}
+
+// Someone mentioned me in a room I'm not in.
+function showMention(m) {
+  audio.beep('message');
+  const el = toast('', { ms: 10000 });
+  el.classList.add('action');
+  el.innerHTML = `<span><b>${esc(m.msg.name)}</b> منشنك في ${esc(m.roomName || roomName(m.room))}: ${esc(snippet(m.msg).slice(0, 80))}</span>
+    <button type="button" class="btn btn-accent">روح للغرفة</button>`;
+  el.querySelector('button').addEventListener('click', () => { el.remove(); joinRoom(m.room); });
+}
+
+// @mention suggestions while typing ----------------------------------------
+const mention = { items: [], i: 0, from: 0, to: 0 };
+function mentionCandidates(q) {
+  const seen = new Set();
+  const out = [];
+  const add = (id, name) => {
+    if (!name || id === S.me.id || seen.has(name)) return;
+    seen.add(name);
+    out.push({ id, name });
+  };
+  if (S.room) membersIn(S.room).forEach((m) => add(m.id, m.name));
+  S.members.forEach((m) => add(m.id, m.name));
+  S.people.forEach((name, id) => add(id, name));
+  const ql = q.toLowerCase();
+  return out
+    .filter((p) => p.name.toLowerCase().includes(ql))
+    .sort((a, b) => (b.name.toLowerCase().startsWith(ql) - a.name.toLowerCase().startsWith(ql)))
+    .slice(0, 6);
+}
+function updateMention() {
+  const input = $('chatInput');
+  if (S.conv !== 'room' || !S.room) return hideMention();
+  const pos = input.selectionStart ?? input.value.length;
+  const m = input.value.slice(0, pos).match(/(^|\s)@([^\s@]{0,24})$/);
+  if (!m) return hideMention();
+  mention.items = mentionCandidates(m[2]);
+  if (!mention.items.length) return hideMention();
+  mention.i = Math.min(mention.i, mention.items.length - 1);
+  mention.from = pos - m[2].length - 1;
+  mention.to = pos;
+  renderMention();
+}
+function renderMention() {
+  const box = $('mentionBox');
+  box.innerHTML = mention.items
+    .map((p, i) => `<button type="button" role="option" class="mention-opt${i === mention.i ? ' on' : ''}" aria-selected="${i === mention.i}" data-pick="${i}">${avatar(p, 24)}<span>${esc(p.name)}</span></button>`)
+    .join('');
+  box.hidden = false;
+}
+function hideMention() {
+  mention.items = [];
+  mention.i = 0;
+  $('mentionBox').hidden = true;
+}
+function pickMention(i) {
+  const p = mention.items[i];
+  if (!p) return;
+  const input = $('chatInput');
+  const v = input.value;
+  input.value = `${v.slice(0, mention.from)}@${p.name} ${v.slice(mention.to)}`;
+  const caret = mention.from + p.name.length + 2;
+  input.setSelectionRange(caret, caret);
+  hideMention();
+  input.focus();
+}
+$('mentionBox').addEventListener('pointerdown', (e) => e.preventDefault()); // keep the keyboard open
+$('mentionBox').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-pick]');
+  if (b) pickMention(Number(b.dataset.pick));
+});
 
 function closeMsgActions() {
   document.querySelectorAll('#msgs .msg.act').forEach((el) => el.classList.remove('act'));
@@ -991,14 +1288,15 @@ async function prepareImage(file) {
 
 let uploading = false;
 async function sendImage(file) {
-  if (!S.room || !file || uploading) return;
+  if (!canWrite() || !file || uploading) return;
   if (!file.type.startsWith('image/')) { toast('تقدر ترسل صور بس.', { error: true }); return; }
   uploading = true;
   const t = toast('يرفع الصورة…', { ms: 0 });
   try {
     const { blob, w, h } = await prepareImage(file);
     if (!blob || blob.size > IMG_MAX) { toast('الصورة كبيرة مرة.', { error: true }); return; }
-    const res = await fetch(`/api/img?uid=${encodeURIComponent(S.me.id)}`, {
+    const ch = S.conv;
+    const res = await fetch(`/api/img?uid=${encodeURIComponent(S.me.id)}&ch=${encodeURIComponent(ch)}`, {
       method: 'POST',
       headers: { 'content-type': blob.type || 'application/octet-stream' },
       body: blob,
@@ -1006,7 +1304,7 @@ async function sendImage(file) {
     if (!res.ok) throw new Error(`upload ${res.status}`);
     const { id } = await res.json();
     const input = $('chatInput');
-    send({ t: 'chat', text: input.value.trim(), img: { id, w, h }, replyTo: S.replyTo?.id });
+    send({ t: 'chat', ch, text: input.value.trim(), img: { id, w, h }, replyTo: S.replyTo?.id });
     input.value = '';
     clearReply();
   } catch (err) {
@@ -1025,9 +1323,11 @@ function openLightbox(id) {
 }
 
 function renderUnread() {
+  let total = S.roomUnread;
+  for (const d of S.dms.values()) total += d.unread || 0;
   const b = $('unread');
-  b.hidden = S.unread === 0;
-  b.textContent = num(S.unread);
+  b.hidden = total === 0;
+  b.textContent = num(total);
 }
 
 function setTab(tab) {
@@ -1035,7 +1335,10 @@ function setTab(tab) {
   $('app').dataset.tab = tab;
   document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-current', String(b.dataset.tab === tab)));
   if (tab === 'chat') {
-    S.unread = 0;
+    const peer = dmPeer(S.conv);
+    if (!peer) S.roomUnread = 0;
+    else if (S.dms.get(peer)?.unread) { S.dms.get(peer).unread = 0; send({ t: 'dm-read', peer }); }
+    renderConvs();
     renderUnread();
     const box = $('msgs');
     box.scrollTop = box.scrollHeight;
@@ -1078,24 +1381,36 @@ setInterval(async () => {
 // ---------------------------------------------------------------------------
 let popUid = null;
 function openPopover(uid, anchor) {
+  if (uid === S.me.id) return;
   const m = S.members.find((x) => x.id === uid);
-  if (!m) return;
+  const name = m?.name || personName(uid);
   popUid = uid;
   const pop = $('popover');
   $('popAvatar').style.background = colorFor(uid);
-  $('popAvatar').textContent = Array.from(m.name)[0] || '؟';
-  $('popName').textContent = m.name;
+  $('popAvatar').textContent = Array.from(name)[0] || '؟';
+  $('popName').textContent = name;
+  $('popStatus').textContent = [m?.status, m ? (m.room ? `في ${roomName(m.room)}` : 'بالمجلس بدون غرفة') : 'مو موجود الحين'].filter(Boolean).join(' · ');
+  const sameRoom = Boolean(m && S.room && m.room === S.room);
+  $('popVolBox').hidden = !sameRoom;
   const vol = Math.round((S.volumes[uid] ?? 1) * 100);
   $('popVol').value = vol;
   $('popVolVal').textContent = `${num(vol)}٪`;
   $('popMute').textContent = S.localMutes[uid] ? 'رجّع صوته' : 'اكتمه عندي';
+  const admin = S.admin && Boolean(m);
+  $('popAdmin').hidden = !admin;
+  if (admin) {
+    $('popFmute').textContent = m.fmute ? 'رجّع له المايك' : 'اكتم مايكه عند الكل';
+    $('popKick').hidden = !m.room;
+    $('popMove').innerHTML = '<option value="">اختر غرفة…</option>'
+      + S.rooms.filter((r) => r.id !== m.room).map((r) => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('');
+  }
   pop.hidden = false;
   const r = anchor.getBoundingClientRect();
   const w = pop.offsetWidth;
   const h = pop.offsetHeight;
   pop.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2))}px`;
   pop.style.top = `${r.bottom + 8 + h > innerHeight ? Math.max(8, r.top - h - 8) : r.bottom + 8}px`;
-  $('popVol').focus();
+  (sameRoom ? $('popVol') : $('popDm')).focus();
 }
 function closePopover() {
   popUid = null;
@@ -1119,8 +1434,34 @@ $('popMute').addEventListener('click', () => {
   applyVolumes(popUid);
   renderStage();
 });
+$('popDm').addEventListener('click', () => {
+  const uid = popUid;
+  closePopover();
+  openDm(uid);
+});
+$('popFmute').addEventListener('click', () => {
+  const m = S.members.find((x) => x.id === popUid);
+  if (!m) return;
+  send({ t: 'admin', op: 'mute', uid: m.id, on: !m.fmute });
+  toast(m.fmute ? `رجّعت المايك لـ ${m.name}` : `كتمت مايك ${m.name} عند الكل`);
+  closePopover();
+});
+$('popKick').addEventListener('click', () => {
+  const m = S.members.find((x) => x.id === popUid);
+  if (!m || !confirm(`تطلّع ${m.name} من الغرفة؟ ما يقدر يرجع لها دقيقتين.`)) return;
+  send({ t: 'admin', op: 'kick', uid: m.id });
+  closePopover();
+});
+$('popMove').addEventListener('change', (e) => {
+  const room = e.target.value;
+  const m = S.members.find((x) => x.id === popUid);
+  if (!room || !m) return;
+  send({ t: 'admin', op: 'move', uid: m.id, room });
+  toast(`نقلت ${m.name} إلى ${roomName(room)}`);
+  closePopover();
+});
 document.addEventListener('pointerdown', (e) => {
-  if (popUid && !$('popover').contains(e.target) && !e.target.closest('.tile')) closePopover();
+  if (popUid && !$('popover').contains(e.target) && !e.target.closest('.tile, [data-person]')) closePopover();
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePopover(); });
 
@@ -1309,7 +1650,9 @@ function showInvite(roomId = S.invite) {
   el.querySelector('button').addEventListener('click', () => { el.remove(); joinRoom(roomId); });
 }
 navigator.serviceWorker?.addEventListener('message', (e) => {
-  if (e.data?.t === 'open-room') showInvite(e.data.room);
+  if (e.data?.t !== 'open' && e.data?.t !== 'open-room') return;
+  if (e.data.dm) openDm(e.data.dm);
+  else if (e.data.room) showInvite(e.data.room);
 });
 
 // ---------------------------------------------------------------------------
@@ -1373,6 +1716,22 @@ $('statusClose').addEventListener('click', () => $('statusDlg').close());
 // Events
 // ---------------------------------------------------------------------------
 document.addEventListener('click', (e) => {
+  const closer = e.target.closest('dialog [data-close]');
+  if (closer) { closer.closest('dialog').close(); return; }
+  const person = e.target.closest('[data-person]');
+  if (person && person.dataset.person !== S.me.id) {
+    e.preventDefault();
+    if (popUid === person.dataset.person) closePopover();
+    else openPopover(person.dataset.person, person);
+    return;
+  }
+  const lock = e.target.closest('[data-lock]');
+  if (lock) { send({ t: 'lock', room: S.room, on: lock.dataset.lock === 'on' }); return; }
+  const conv = e.target.closest('[data-conv]');
+  if (conv) { setConv(conv.dataset.conv); return; }
+  if (e.target.closest('[data-dm-new]')) { renderDmPeople(); $('dmDlg').showModal(); return; }
+  const dmPick = e.target.closest('[data-dm-peer]');
+  if (dmPick) { $('dmDlg').close(); openDm(dmPick.dataset.dmPeer); return; }
   const roomBtn = e.target.closest('[data-room]');
   if (roomBtn) {
     if (roomBtn.dataset.room === S.room) setTab('call');
@@ -1385,10 +1744,10 @@ document.addEventListener('click', (e) => {
     else openPopover(tile.dataset.uid, tile);
     return;
   }
-  const watch = e.target.closest('[data-watch]');
-  if (watch) {
+  const watchBtn = e.target.closest('[data-watch]');
+  if (watchBtn) {
     audio.ensure();
-    S.watching.add(watch.dataset.watch);
+    S.watching.add(watchBtn.dataset.watch);
     renderScreens();
     reconcile();
     return;
@@ -1427,11 +1786,11 @@ document.addEventListener('click', (e) => {
     return;
   }
   const react = e.target.closest('[data-react]');
-  if (react) { send({ t: 'react', id: mid, emoji: react.dataset.react }); closeMsgActions(); return; }
+  if (react) { send({ t: 'react', ch: S.conv, id: mid, emoji: react.dataset.react }); closeMsgActions(); return; }
   if (e.target.closest('[data-reply]')) { msgEl.classList.remove('act'); startReply(mid); return; }
   if (e.target.closest('[data-del]')) {
     msgEl.classList.remove('act');
-    if (confirm('تحذف الرسالة؟')) send({ t: 'chat-del', id: mid });
+    if (confirm('تحذف الرسالة؟')) send({ t: 'chat-del', ch: S.conv, id: mid });
     return;
   }
   const jump = e.target.closest('[data-jump]');
@@ -1466,13 +1825,29 @@ $('chatForm').addEventListener('submit', (e) => {
   e.preventDefault();
   const input = $('chatInput');
   const text = input.value.trim();
-  if (!text || !S.room) return;
-  send({ t: 'chat', text, replyTo: S.replyTo?.id });
+  if (!text || !canWrite()) return;
+  send({ t: 'chat', ch: S.conv, text, replyTo: S.replyTo?.id });
   input.value = '';
   clearReply();
+  hideMention();
 });
-$('chatInput').addEventListener('input', noteTyping);
-$('chatInput').addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.replyTo) { e.stopPropagation(); clearReply(); } });
+$('chatInput').addEventListener('input', () => { noteTyping(); updateMention(); });
+$('chatInput').addEventListener('click', updateMention);
+$('chatInput').addEventListener('blur', () => setTimeout(hideMention, 150));
+$('chatInput').addEventListener('keydown', (e) => {
+  if (mention.items.length) {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const n = mention.items.length;
+      mention.i = (mention.i + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
+      renderMention();
+      return;
+    }
+    if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pickMention(mention.i); return; }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); hideMention(); return; }
+  }
+  if (e.key === 'Escape' && S.replyTo) { e.stopPropagation(); clearReply(); }
+});
 $('replyCancel').addEventListener('click', clearReply);
 $('imgInput').addEventListener('change', (e) => {
   const file = e.target.files?.[0];
@@ -1487,18 +1862,47 @@ $('chatInput').addEventListener('paste', (e) => {
   const panel = document.querySelector('.chat');
   let depth = 0;
   const hasFile = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
-  panel.addEventListener('dragenter', (e) => { if (!hasFile(e) || !S.room) return; depth++; $('dropHint').hidden = false; });
+  panel.addEventListener('dragenter', (e) => { if (!hasFile(e) || !canWrite()) return; depth++; $('dropHint').hidden = false; });
   panel.addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; $('dropHint').hidden = true; } });
-  panel.addEventListener('dragover', (e) => { if (hasFile(e) && S.room) e.preventDefault(); });
+  panel.addEventListener('dragover', (e) => { if (hasFile(e) && canWrite()) e.preventDefault(); });
   panel.addEventListener('drop', (e) => {
     depth = 0;
     $('dropHint').hidden = true;
-    if (!hasFile(e) || !S.room) return;
+    if (!hasFile(e) || !canWrite()) return;
     e.preventDefault();
     sendImage([...e.dataTransfer.files].find((f) => f.type.startsWith('image/')));
   });
 }
 $('lightbox').addEventListener('click', () => $('lightbox').close());
+
+// New temporary room
+$('newRoomBtn').addEventListener('click', () => {
+  $('roomName').value = '';
+  $('roomDlg').showModal();
+  $('roomName').focus();
+});
+$('roomForm').addEventListener('submit', () => {
+  const name = $('roomName').value.trim();
+  if (name) send({ t: 'room-new', name });
+});
+
+// YouTube together
+$('watchBtn').addEventListener('click', () => {
+  if (!S.room) return;
+  $('watchUrl').value = '';
+  $('watchDlg').showModal();
+  $('watchUrl').focus();
+});
+$('watchForm').addEventListener('submit', (e) => {
+  const v = parseYouTube($('watchUrl').value);
+  if (!v) {
+    e.preventDefault();
+    toast('هذا مو رابط فيديو يوتيوب.', { error: true });
+    return;
+  }
+  audio.ensure();
+  watch.load(v.videoId, v.start);
+});
 
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && audio.ctx && audio.ctx.state !== 'running') audio.ctx.resume().catch(() => {});

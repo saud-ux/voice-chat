@@ -38,6 +38,17 @@
     <symbol id="i-reply" viewBox="0 0 24 24"><path d="M15 17l5-5-5-5M20 12h-9a7 7 0 0 0-7 7v1"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></symbol>
     <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+    <symbol id="i-back10" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4"/><path d="M10 10v5M13.5 10h2v5h-2z"/></symbol>
+    <symbol id="i-fwd10" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v4h-4"/><path d="M9 10v5M12.5 10h2v5h-2z"/></symbol>
+    <symbol id="i-tv" viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="4"/><path d="M10 9.5v5l4.5-2.5z"/></symbol>
+    <symbol id="i-crown" viewBox="0 0 24 24"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+    <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.8-1.2"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-hash" viewBox="0 0 24 24"><path d="M5 9h15M4 15h15M10 3L8 21M16 3l-2 18"/></symbol>
+    <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></symbol>
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></symbol>
     <symbol id="i-ptt" viewBox="0 0 24 24"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12M11 11.5v-2a1.5 1.5 0 0 1 3 0V12M14 10.5a1.5 1.5 0 0 1 3 0V12M17 11.5a1.5 1.5 0 0 1 3 0V16a6 6 0 0 1-6 6h-2a6 6 0 0 1-5-2.7L4.3 15a1.5 1.5 0 0 1 2.5-1.7L8 15"/></symbol>
   </defs>
@@ -65,6 +76,7 @@
     </div>
     <div class="section-label">الغرف الصوتية</div>
     <nav id="rooms" class="rooms"></nav>
+    <button type="button" id="newRoomBtn" class="new-room"><svg><use href="#i-plus"/></svg><span>غرفة جديدة</span></button>
     <div class="me">
       <div id="meAvatar" class="avatar avatar-40"></div>
       <div class="me-info">
@@ -91,6 +103,7 @@
       <button type="button" class="btn" id="deafBtn" aria-pressed="false"><svg><use href="#i-head"/></svg><span>السماعة</span></button>
       <button type="button" class="btn" id="pttBtn" aria-pressed="false"><svg><use href="#i-ptt"/></svg><span>اضغط وتكلم</span><kbd id="pttKeyLabel">V</kbd></button>
       <button type="button" class="btn" id="shareBtn" aria-pressed="false"><svg><use href="#i-screen"/></svg><span>شارك شاشتك</span></button>
+      <button type="button" class="btn" id="watchBtn"><svg><use href="#i-tv"/></svg><span>يوتيوب</span></button>
       <button type="button" class="btn btn-danger" id="leaveBtn"><svg><use href="#i-leave"/></svg><span>خروج</span></button>
     </div>
   </main>
@@ -98,6 +111,7 @@
   <!-- Room chat -->
   <aside class="panel chat" aria-label="دردشة الغرفة">
     <h2 class="chat-head"><svg><use href="#i-chat"/></svg><span id="chatTitle">دردشة الغرفة</span></h2>
+    <div class="convs" id="convs" aria-label="المحادثات"></div>
     <div id="msgs" class="msgs" aria-live="polite"></div>
     <div id="typing" class="typing" aria-live="polite"></div>
     <div id="replyBar" class="reply-bar" hidden>
@@ -112,6 +126,7 @@
       </label>
       <label for="chatInput" class="sr-only">اكتب رسالة</label>
       <input id="chatInput" class="input" maxlength="500" autocomplete="off" placeholder="اكتب رسالة…">
+      <div id="mentionBox" class="mention-box" hidden role="listbox" aria-label="منشن"></div>
       <button type="submit" class="btn btn-accent btn-square" aria-label="إرسال"><svg><use href="#i-send"/></svg></button>
     </form>
     <div class="drop-hint" id="dropHint" hidden>افلت الصورة هنا عشان ترسلها</div>
@@ -126,11 +141,21 @@
 </div>
 
 <!-- Per-person volume -->
-<div id="popover" class="popover panel" hidden role="dialog" aria-label="صوت الشخص">
-  <div class="pop-head"><div id="popAvatar" class="avatar avatar-32"></div><b id="popName"></b></div>
-  <label for="popVol" class="label">مستوى صوته <span id="popVolVal"></span></label>
-  <input id="popVol" type="range" min="0" max="200" step="5">
-  <button type="button" id="popMute" class="btn btn-wide"></button>
+<div id="popover" class="popover panel" hidden role="dialog" aria-label="الشخص">
+  <div class="pop-head"><div id="popAvatar" class="avatar avatar-32"></div><div class="who"><b id="popName"></b><small id="popStatus"></small></div></div>
+  <button type="button" id="popDm" class="btn btn-wide pop-dm"><svg><use href="#i-mail"/></svg><span>رسالة خاصة</span></button>
+  <div id="popVolBox">
+    <label for="popVol" class="label">مستوى صوته <span id="popVolVal"></span></label>
+    <input id="popVol" type="range" min="0" max="200" step="5">
+    <button type="button" id="popMute" class="btn btn-wide"></button>
+  </div>
+  <div id="popAdmin" class="pop-admin" hidden>
+    <div class="label"><svg><use href="#i-crown"/></svg> صلاحياتك</div>
+    <button type="button" id="popFmute" class="btn btn-wide"></button>
+    <button type="button" id="popKick" class="btn btn-wide btn-danger-soft">طلّعه من الغرفة</button>
+    <label for="popMove" class="label">انقله إلى</label>
+    <select id="popMove" class="input"></select>
+  </div>
 </div>
 
 <!-- Settings -->
@@ -190,6 +215,44 @@
       <button type="button" id="statusClear" class="btn">امسح الحالة</button>
       <button type="submit" class="btn btn-accent">حفظ</button>
     </div>
+  </form>
+</dialog>
+
+<!-- New temporary room -->
+<dialog id="roomDlg" class="panel dialog">
+  <form method="dialog" id="roomForm">
+    <div class="dialog-head">
+      <h2>غرفة جديدة</h2>
+      <button type="button" class="icon-btn" data-close aria-label="إغلاق"><svg><use href="#i-x"/></svg></button>
+    </div>
+    <p class="hint">غرفة مؤقتة تنحذف لحالها بعد ما تفضى بدقيقة.</p>
+    <label for="roomName" class="label">اسم الغرفة</label>
+    <input id="roomName" class="input" maxlength="24" autocomplete="off" required placeholder="مثلاً: بطولة فيفا">
+    <button type="submit" class="btn btn-accent btn-wide">سوّ الغرفة وادخلها</button>
+  </form>
+</dialog>
+
+<!-- Start a private conversation -->
+<dialog id="dmDlg" class="panel dialog">
+  <div class="dialog-head">
+    <h2>رسالة خاصة</h2>
+    <button type="button" class="icon-btn" data-close aria-label="إغلاق"><svg><use href="#i-x"/></svg></button>
+  </div>
+  <p class="hint">اختر الشخص. توصله حتى لو مو موجود، ويشوفها أول ما يدخل.</p>
+  <div id="dmPeople" class="people-list"></div>
+</dialog>
+
+<!-- Watch YouTube together -->
+<dialog id="watchDlg" class="panel dialog">
+  <form method="dialog" id="watchForm">
+    <div class="dialog-head">
+      <h2>شاهدوا يوتيوب مع بعض</h2>
+      <button type="button" class="icon-btn" data-close aria-label="إغلاق"><svg><use href="#i-x"/></svg></button>
+    </div>
+    <p class="hint">الصق رابط الفيديو، ويشتغل عند كل اللي بالغرفة بنفس اللحظة. أي أحد يقدر يوقفه أو يقدّمه.</p>
+    <label for="watchUrl" class="label">رابط يوتيوب</label>
+    <input id="watchUrl" class="input" autocomplete="off" required placeholder="https://youtu.be/…" dir="ltr">
+    <button type="submit" class="btn btn-accent btn-wide">شغّله للكل</button>
   </form>
 </dialog>
 

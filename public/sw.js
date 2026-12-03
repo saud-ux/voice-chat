@@ -45,21 +45,22 @@ self.addEventListener('push', (e) => {
     badge: '/icons/badge-96.png',
     dir: 'rtl',
     lang: 'ar',
-    data: { room: d.room || null },
+    data: { room: d.room || null, dm: d.dm || null },
   }));
 });
 
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const room = e.notification.data?.room;
+  const dm = e.notification.data?.dm;
   e.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const open = wins.find((w) => new URL(w.url).origin === self.location.origin);
     if (open) {
       await open.focus();
-      if (room) open.postMessage({ t: 'open-room', room });
+      if (room || dm) open.postMessage({ t: 'open', room, dm });
       return;
     }
-    await self.clients.openWindow(room ? `/?room=${encodeURIComponent(room)}` : '/');
+    await self.clients.openWindow(dm ? `/?dm=${encodeURIComponent(dm)}` : room ? `/?room=${encodeURIComponent(room)}` : '/');
   })());
 });
