@@ -59,6 +59,7 @@ function cleanCard(m) {
   return {
     name: cleanName(m.name),
     nick: cleanText(m.nick, 30),
+    ...(typeof m.tag === 'string' ? { tag: cleanText(m.tag, 30) } : {}),
     role: cleanText(m.role, 80),
     quote: cleanText(m.quote, 80),
     emoji: cleanText(m.emoji, 4),
@@ -71,7 +72,7 @@ function cleanCard(m) {
 }
 // What everyone may see of an account (never the token).
 const publicCard = (acc) => ({
-  id: acc.id, name: acc.name, nick: acc.nick || '', role: acc.role || '', quote: acc.quote || '', emoji: acc.emoji || '',
+  id: acc.id, name: acc.name, tag: typeof acc.tag === 'string' ? acc.tag : null, nick: acc.nick || '', role: acc.role || '', quote: acc.quote || '', emoji: acc.emoji || '',
   color: acc.color || '', games: acc.games || [], stats: acc.stats || [], photo: acc.photo || null, banner: acc.banner || null,
   owner: Boolean(acc.owner),
 });
