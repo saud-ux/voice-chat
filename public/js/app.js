@@ -3,6 +3,7 @@ import { AudioEngine } from './audio.js';
 import { openMic, aiNoiseSupported } from './mic.js';
 import { WatchParty, parseYouTube } from './watch.js';
 import { cardHtml, faceHtml, showReveal, CardEditor } from './cards.js';
+import { playFx } from './card-fx.js';
 import { animateTab, swipeTabs, placePill } from './tab-motion.js';
 import { VoiceRecorder, canRecord, voiceHtml, toggleVoice, rebindVoice, fmtDur } from './voice-note.js';
 
@@ -939,7 +940,7 @@ function peopleHtml() {
     <span class="pp-av">${avatar({ id, name }, 32)}<i class="pp-dot"></i></span>
     <span class="pp-t"><span class="pp-n">${esc(name)}${extra}</span>${sub ? `<small>${sub}</small>` : ''}</span></div>`;
   const onRows = on.map((m) => row(m.id, m.name, m.room ? `في ${esc(roomName(m.room))}` : esc(S.cards.get(m.id)?.nick || ''), true, crown(m))).join('');
-  const offRows = off.map((c) => row(c.id, c.name, c.joined || c.owner ? esc(c.nick || '') : 'ما دخل للحين', false, c.owner ? crown({ admin: true }) : '')).join('');
+  const offRows = off.map((c) => row(c.id, c.name, c.joined || c.owner ? esc(c.nick || '') : 'غير متصل', false, c.owner ? crown({ admin: true }) : '')).join('');
   return `<div class="people"><div class="section-label">متصلين — ${num(on.length)}</div>${onRows}
     ${off.length ? `<div class="section-label">غير متصلين — ${num(off.length)}</div>${offRows}` : ''}</div>`;
 }
@@ -977,7 +978,7 @@ function renderStage() {
     const stack = (list, size, max) => `<span class="stack">${list.slice(0, max).map((m) => avatar(m, size)).join('')}${list.length > max ? `<span class="avatar avatar-${size} more">+${num(list.length - max)}</span>` : ''}</span>`;
     // On phones the list reads like Discord's channel list: each room, then who's in it (see .lr-people in app.css).
     const people = (ms) => (ms.length ? `<span class="lr-people">${ms.map((m) => `<span class="lr-p${S.speaking.has(m.id) ? ' speaking' : ''}" data-speak="${esc(m.id)}">${avatar(m, 24)}<span class="lr-pn">${esc(m.name)}</span>${crown(m)}${memberStatusIcons(m)}</span>`).join('')}</span>` : '');
-    lobby.innerHTML = `<div class="lobby-list"><p class="lr-sec">الرومات الصوتية</p>${S.rooms
+    lobby.innerHTML = `<div class="lobby-list"><p class="lr-sec">الرومات</p>${S.rooms
         .map((r) => {
           const ms = membersIn(r.id);
           const who = ms.length
@@ -1816,6 +1817,7 @@ function openPopover(uid, anchor) {
   }
   pop.hidden = false;
   replay(pop, 'm-flip');
+  if (card?.effect) setTimeout(() => { if (popUid === uid) playFx($('popCard'), card.effect); }, 250);
   const r = anchor.getBoundingClientRect();
   const w = pop.offsetWidth;
   const h = pop.offsetHeight;
@@ -2023,6 +2025,7 @@ function openMyCard() {
   if (!card) return;
   $('meCard').innerHTML = cardHtml(card, 'lg');
   $('meCardDlg').showModal();
+  requestAnimationFrame(() => playFx($('meCard'), card.effect));
 }
 $('meName').addEventListener('click', openMyCard);
 document.querySelector('.me').addEventListener('click', (e) => { if (e.target.closest('#meAvatar')) openMyCard(); });

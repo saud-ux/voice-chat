@@ -57,6 +57,7 @@ const cleanText = (s, n) => cut(strip(s), n).trim();
 const cleanColor = (s) => (/^#[0-9a-f]{6}$/i.test(String(s ?? '')) ? String(s).toLowerCase() : '');
 // Frame styles a card can pick for the photo ring and the card outline.
 // Fonts the name on a card can use (how each looks is in public/css/cards.css, .nf-*).
+const EFFECTS = ['glow', 'stars', 'hearts', 'snow', 'embers', 'sakura', 'confetti', 'bubbles', 'money', 'zap', 'autumn', 'wave'];
 const NAME_FONTS = ['lalezar', 'pixel', 'silk', 'arcade', 'gothic', 'fraktur', 'pirate', 'rakkas', 'marhey', 'ruqaa'];
 const FRAMES = { photo: ['classic', 'gold', 'color', 'none'], card: ['classic', 'gold', 'color', 'none'] };
 // Backgrounds for the lower part of the card (the list and how each looks are in public/js/cards.js).
@@ -81,6 +82,7 @@ function cleanCard(m) {
     nameColor2: cleanColor(m.nameColor2),
     nameFont: NAME_FONTS.includes(m.nameFont) ? m.nameFont : 'lalezar',
     textColor: cleanColor(m.textColor),
+    effect: EFFECTS.includes(m.effect) ? m.effect : '',
     frameW: m.frameW == null ? 7 : Math.max(0, Math.min(12, Math.round(Number(m.frameW)) || 0)),
     games: (Array.isArray(m.games) ? m.games : []).map((g) => cleanText(g, 24)).filter(Boolean).slice(0, 6),
     stats: (Array.isArray(m.stats) ? m.stats : [])
@@ -91,7 +93,7 @@ function cleanCard(m) {
 // What everyone may see of an account (never the token).
 const publicCard = (acc) => ({
   id: acc.id, name: acc.name, tag: typeof acc.tag === 'string' ? acc.tag : null, photoFrame: acc.photoFrame || 'classic', cardFrame: acc.cardFrame || 'classic', nick: acc.nick || '', role: acc.role || '', quote: acc.quote || '', emoji: acc.emoji || '',
-  color: acc.color || '', nameColor: acc.nameColor || '', nameColor2: acc.nameColor2 || '', nameFont: acc.nameFont || 'lalezar', textColor: acc.textColor || '', frameW: acc.frameW ?? 7, games: acc.games || [], stats: acc.stats || [], photo: acc.photo || null, banner: acc.banner || null,
+  color: acc.color || '', nameColor: acc.nameColor || '', nameColor2: acc.nameColor2 || '', nameFont: acc.nameFont || 'lalezar', textColor: acc.textColor || '', effect: acc.effect || '', frameW: acc.frameW ?? 7, games: acc.games || [], stats: acc.stats || [], photo: acc.photo || null, banner: acc.banner || null,
   bodyBg: acc.bodyBg || 'white', bodyImg: acc.bodyImg || null, bodyFade: acc.bodyFade ?? 40,
   owner: Boolean(acc.owner), joined: Boolean(acc.seen),
 });

@@ -1,5 +1,6 @@
 // Personality cards: how a card looks, the first-time reveal, Saud's card editor, and fitting a picture.
 
+import { EFFECTS, playFx } from './card-fx.js';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const num = (n) => Number(n).toLocaleString('ar-SA');
@@ -93,6 +94,7 @@ export function showReveal(card, onDone) {
   $('revealCard').innerHTML = cardHtml(card, 'lg');
   $('reveal').hidden = false;
   $('revealGo').focus();
+  setTimeout(() => playFx($('revealCard'), card.effect), 500);
   $('revealGo').onclick = () => {
     $('reveal').hidden = true;
     onDone?.();
@@ -204,7 +206,7 @@ export async function cropPicture(file, kind) {
 // ---------------------------------------------------------------------------
 // Saud's card editor
 // ---------------------------------------------------------------------------
-const blank = () => ({ name: '', tag: null, photoFrame: 'classic', cardFrame: 'classic', nick: '', role: '', quote: '', emoji: '', color: '#2563eb', games: [], stats: [], photo: null, banner: null, bodyBg: 'white', bodyImg: null, bodyFade: 40, nameColor: '', nameColor2: '', nameFont: 'lalezar', textColor: '', frameW: 7 });
+const blank = () => ({ name: '', tag: null, photoFrame: 'classic', cardFrame: 'classic', nick: '', role: '', quote: '', emoji: '', color: '#2563eb', games: [], stats: [], photo: null, banner: null, bodyBg: 'white', bodyImg: null, bodyFade: 40, nameColor: '', nameColor2: '', nameFont: 'lalezar', textColor: '', effect: '', frameW: 7 });
 const COLORS = ['#7a3ff0', '#2563eb', '#0f9b8e', '#8e3b8a', '#16a34a', '#b3261e', '#c2410c', '#db2777'];
 
 export class CardEditor {
@@ -282,6 +284,9 @@ export class CardEditor {
     $('fTextColorReset').hidden = !d.textColor;
     $('fFrameW').value = d.frameW ?? 7;
     $('fFrameWVal').textContent = num(d.frameW ?? 7);
+    if (!$('fEffect').options.length) $('fEffect').innerHTML = `<option value="">بدون تأثير</option>${EFFECTS.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}`;
+    $('fEffect').value = d.effect || '';
+    $('fEffectPlay').disabled = !d.effect;
   }
 
   change() {
@@ -417,6 +422,10 @@ export class CardEditor {
     field('fEmoji', 'emoji');
     field('fColor', 'color');
     field('fNameFont', 'nameFont');
+    field('fEffect', 'effect');
+    // picking an effect shows it straight away on the preview
+    $('fEffect').addEventListener('change', () => { $('fEffectPlay').disabled = !this.draft.effect; setTimeout(() => playFx($('admPreview'), this.draft.effect), 60); });
+    $('fEffectPlay').addEventListener('click', () => playFx($('admPreview'), this.draft.effect));
     $('fGames').addEventListener('keydown', (e) => {
       if (e.target.id !== 'fGameNew' || e.key !== 'Enter') return;
       e.preventDefault();
