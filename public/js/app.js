@@ -32,7 +32,7 @@ const IMG_MAX = 1_500_000;
 
 function loadSettings() {
   const saved = store.get('settings', {});
-  const s = { mode: 'open', pttKey: 'KeyV', pttLabel: 'V', micId: '', notify: false, ...saved };
+  const s = { mode: 'open', pttKey: 'KeyV', pttLabel: 'V', micId: '', notify: false, sounds: true, ...saved };
   delete s.quality; // older versions let people pick a lower voice quality
   // Noise removal is not a choice: AI on computers, the browser's own filter on phones
   // (the AI model is too heavy for some phones) and where AI isn't supported.
@@ -126,6 +126,7 @@ if (!S.me.id) {
 }
 
 const audio = new AudioEngine();
+audio.quiet = S.settings.sounds === false;
 // Watching YouTube together: lives at the top of the screens area.
 const watch = new WatchParty({
   box: document.getElementById('screens'),
@@ -1871,6 +1872,7 @@ function openSettings() {
   document.querySelectorAll('input[name=mode]').forEach((r) => { r.checked = r.value === S.settings.mode; });
   pendingKey = { code: S.settings.pttKey, label: S.settings.pttLabel };
   $('setKey').textContent = `الزر الحالي: ${pendingKey.label} (اضغط عشان تغيّره)`;
+  $('setSounds').checked = S.settings.sounds !== false;
   refreshDevices();
   $('settings').showModal();
 }
@@ -1894,6 +1896,13 @@ window.addEventListener('keydown', (e) => {
 }, true);
 
 $('settingsClose').addEventListener('click', () => $('settings').close());
+// Site sounds on or off: takes effect straight away, no need to press save.
+$('setSounds').addEventListener('change', (e) => {
+  S.settings.sounds = e.target.checked;
+  audio.quiet = !e.target.checked;
+  store.set('settings', S.settings);
+  if (e.target.checked) { audio.ensure(); audio.beep('unmute'); }
+});
 $('settingsForm').addEventListener('submit', async (e) => {
   const micChanged = $('setMic').value !== S.settings.micId;
   S.settings.micId = $('setMic').value;

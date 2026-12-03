@@ -122,7 +122,7 @@ export class AudioEngine {
   }
 
   beep(kind) {
-    if (!this.ctx || this.deaf) return;
+    if (!this.ctx || this.deaf || this.quiet) return;
     const buf = this.sounds?.get(ALIAS[kind] || kind);
     if (buf) {
       const src = this.ctx.createBufferSource();
