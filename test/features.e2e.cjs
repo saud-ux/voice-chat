@@ -146,6 +146,7 @@ window.onYouTubeIframeAPIReady?.();
 
   // Force-mute B for everyone
   await a.click(`.tile[data-uid="${b.id}"]`);
+  if (await a.isVisible('#popAdminBtn')) await a.click('#popAdminBtn');
   check(await a.isVisible('#popAdmin'), 'admin section shows in the person card');
   await a.click('#popFmute');
   check(await waitFor(b, () => window.__majlis.S.fmute && document.querySelector('#micBtn span').textContent === 'مكتوم من المشرف'), 'B sees "مكتوم من المشرف"');

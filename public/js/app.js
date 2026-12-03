@@ -1802,8 +1802,8 @@ function openPopover(uid, anchor) {
   pop.classList.toggle('center', Boolean(card));
   $('popShade').hidden = !card;
   if (card) $('popShade').style.setProperty('--c', card.color || '#5865f2');
-  pop.classList.remove('adm-open');
-  $('popAdminBtn').setAttribute('aria-expanded', 'false');
+  // the owner's controls stay open from one card to the next once opened
+  $('popAdminBtn').setAttribute('aria-expanded', String(pop.classList.contains('adm-open')));
   $('popAvatar').outerHTML = faceHtml(card || { name }, 'avatar avatar-32', colorFor(uid)).replace('<span ', '<span id="popAvatar" ');
   $('popName').textContent = name;
   $('popStatus').textContent = [m ? (m.room ? `في ${roomName(m.room)}` : 'متصل بدون روم') : 'مو موجود الحين'].filter(Boolean).join(' · ');
