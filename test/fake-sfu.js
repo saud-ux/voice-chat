@@ -10,7 +10,11 @@ window.fakeSfu = (() => {
     pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); res(); } });
   });
   const desc = (pc) => ({ type: pc.localDescription.type, sdp: pc.localDescription.sdp });
+  // The real SFU accepts simulcast; this stand-in declines it, so the browser sends one layer.
+  const noSimulcast = (d) => ({ type: d.type, sdp: d.sdp.replace(/^a=(simulcast|rid):[^\r\n]*\r?\n/gm, '') });
+  const requests = [];
   async function handle(method, path, body) {
+    requests.push({ method, path, body });
     if (path === 'sessions/new') {
       const id = `s${++n}`;
       sessions[id] = new RTCPeerConnection();
@@ -21,7 +25,7 @@ window.fakeSfu = (() => {
     if (!pc) return { errorCode: 'session_not_found' };
     const op = m[2];
     if (op === 'tracks/new' && body.sessionDescription) {
-      await pc.setRemoteDescription(body.sessionDescription);
+      await pc.setRemoteDescription(noSimulcast(body.sessionDescription));
       await pc.setLocalDescription(await pc.createAnswer());
       await gather(pc);
       for (const t of body.tracks) {
@@ -59,12 +63,12 @@ window.fakeSfu = (() => {
     }
     if (op === 'tracks/close') {
       if (body.force) return { tracks: body.tracks };
-      await pc.setRemoteDescription(body.sessionDescription);
+      await pc.setRemoteDescription(noSimulcast(body.sessionDescription));
       await pc.setLocalDescription(await pc.createAnswer());
       await gather(pc);
       return { sessionDescription: desc(pc), tracks: body.tracks };
     }
     return { errorCode: 'bad_op' };
   }
-  return { handle, sessions, sources };
+  return { handle, sessions, sources, requests };
 })();

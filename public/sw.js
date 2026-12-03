@@ -1,0 +1,65 @@
+// Service worker: lets the site install as an app, opens offline with the last
+// copy of the page, and shows "X joined" notifications.
+const CACHE = 'majlis-v1';
+const SHELL = ['/', '/css/app.css', '/js/app.js', '/js/sfu.js', '/js/audio.js', '/js/mic.js', '/favicon.svg', '/manifest.webmanifest', '/icons/icon-192.png'];
+
+self.addEventListener('install', (e) => {
+  self.skipWaiting();
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).catch(() => {}));
+});
+
+self.addEventListener('activate', (e) => {
+  e.waitUntil(Promise.all([
+    self.clients.claim(),
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))),
+  ]));
+});
+
+// Always try the network first so updates show up straight away; fall back to the saved copy.
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/') || url.pathname === '/ws' || url.pathname === '/sw.js') return;
+  e.respondWith(
+    fetch(req)
+      .then((res) => {
+        if (res.ok && res.type === 'basic') {
+          const copy = res.clone();
+          caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
+        }
+        return res;
+      })
+      .catch(async () => (await caches.match(req, { ignoreSearch: true })) || (req.mode === 'navigate' ? caches.match('/') : Response.error())),
+  );
+});
+
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data.json(); } catch {}
+  e.waitUntil(self.registration.showNotification(d.title || 'مجلس سعود', {
+    body: d.body || '',
+    tag: d.tag || 'majlis',
+    renotify: true,
+    icon: '/icons/icon-192.png',
+    badge: '/icons/badge-96.png',
+    dir: 'rtl',
+    lang: 'ar',
+    data: { room: d.room || null },
+  }));
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const room = e.notification.data?.room;
+  e.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const open = wins.find((w) => new URL(w.url).origin === self.location.origin);
+    if (open) {
+      await open.focus();
+      if (room) open.postMessage({ t: 'open-room', room });
+      return;
+    }
+    await self.clients.openWindow(room ? `/?room=${encodeURIComponent(room)}` : '/');
+  })());
+});

@@ -140,7 +140,14 @@ export class SfuConnection {
     return this.enqueue(async () => {
       await this.ensureSession();
       const data = await api(`sessions/${this.sessionId}/tracks/new`, 'POST', {
-        tracks: wants.map((w) => ({ location: 'remote', sessionId: w.sessionId, trackName: w.trackName })),
+        tracks: wants.map((w) => ({
+          location: 'remote',
+          sessionId: w.sessionId,
+          trackName: w.trackName,
+          // Prefer the full-size layer, and drop to smaller ones (h, then q) when this viewer's
+          // bandwidth can't keep up or the sender stops a layer.
+          ...(w.simulcast ? { simulcast: { preferredRid: 'f', priorityOrdering: 'asciibetical', ridNotAvailable: 'asciibetical' } } : {}),
+        })),
       });
       const returned = data.tracks || [];
       const results = wants.map((w, i) => {

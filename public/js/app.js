@@ -16,6 +16,8 @@ const store = {
 };
 
 const IS_PHONE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+const IS_IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const STANDALONE = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
 // Opus bitrates (bits/second) for each quality level.
 const QUALITY = {
@@ -24,18 +26,30 @@ const QUALITY = {
   saver: { mic: 32000, screenAudio: 64000 },
 };
 
+// Screen share presets. Each is sent in three sizes (full, half, quarter) so viewers
+// with weak internet automatically get a lighter copy instead of a frozen picture.
+const SCREEN = {
+  smooth: { label: 'سلسة ٦٠ إطار', width: 1920, height: 1080, fps: 60, bitrate: 6_000_000, hint: 'motion', keep: 'maintain-framerate' },
+  sharp: { label: 'نص واضح', width: 2560, height: 1440, fps: 30, bitrate: 5_000_000, hint: 'detail', keep: 'maintain-resolution' },
+  saver: { label: 'موفّرة', width: 1280, height: 720, fps: 30, bitrate: 1_500_000, hint: 'motion', keep: 'balanced' },
+};
+
+const REACTIONS = ['👍', '😂', '❤️', '🔥', '😮', '😢'];
+const IMG_MAX = 1_500_000;
+
 function loadSettings() {
   const saved = store.get('settings', {});
-  const s = { mode: 'open', pttKey: 'KeyV', pttLabel: 'V', micId: '', quality: 'max', headset: false, ...saved };
+  const s = { mode: 'open', pttKey: 'KeyV', pttLabel: 'V', micId: '', quality: 'max', headset: false, screen: 'smooth', notify: false, ...saved };
   // Older versions stored noise as true/false.
   if (typeof s.noise !== 'string') s.noise = s.noise === false ? 'off' : null;
   if (!s.noise) s.noise = !IS_PHONE && aiNoiseSupported() ? 'ai' : 'browser';
   if (!QUALITY[s.quality]) s.quality = 'max';
+  if (!SCREEN[s.screen]) s.screen = 'smooth';
   return s;
 }
 
 const S = {
-  me: { id: store.get('id', null), name: store.get('name', '') },
+  me: { id: store.get('id', null), name: store.get('name', ''), status: store.get('status', '') },
   settings: loadSettings(),
   volumes: store.get('volumes', {}),
   localMutes: store.get('localMutes', {}),
@@ -63,7 +77,11 @@ const S = {
   failed: new Map(), // key -> retry-after timestamp
   screenVideo: new Map(), // uid -> MediaStreamTrack
   chat: [],
+  replyTo: null,
+  typing: new Map(), // uid -> { name, until }
   unread: 0,
+  installPrompt: null,
+  invite: new URLSearchParams(location.search).get('room'),
   tab: 'call',
   speaking: new Set(),
   rtt: null,
@@ -118,7 +136,8 @@ let pingTimer = null;
 
 function connect() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  const ws = new WebSocket(`${proto}://${location.host}/ws?id=${encodeURIComponent(S.me.id)}&name=${encodeURIComponent(S.me.name)}`);
+  const q = new URLSearchParams({ id: S.me.id, name: S.me.name, status: S.me.status });
+  const ws = new WebSocket(`${proto}://${location.host}/ws?${q}`);
   S.ws = ws;
   ws.onopen = () => {
     wsRetry = 0;
@@ -172,6 +191,8 @@ function onServer(m) {
     case 'welcome':
       S.rooms = m.rooms;
       setMembers(m.members, true);
+      syncPush();
+      showInvite();
       break;
     case 'members':
       setMembers(m.members, false);
@@ -183,7 +204,23 @@ function onServer(m) {
       }
       break;
     case 'chat':
-      if (m.room === S.room) addChat(m.msg);
+      if (m.room === S.room) {
+        S.typing.delete(m.msg.uid);
+        renderTyping();
+        addChat(m.msg);
+      }
+      break;
+    case 'chat-update':
+      if (m.room === S.room) updateChat(m.msg);
+      break;
+    case 'chat-del':
+      if (m.room === S.room) removeChat(m.id);
+      break;
+    case 'typing':
+      if (m.room === S.room && m.uid !== S.me.id) {
+        S.typing.set(m.uid, { name: m.name, until: Date.now() + 4000 });
+        renderTyping();
+      }
       break;
   }
 }
@@ -260,6 +297,8 @@ async function joinRoom(roomId) {
     S.micTx = null;
     S.chat = [];
     S.unread = 0;
+    S.typing.clear();
+    clearReply();
     setTab('call');
     render();
     renderChat();
@@ -339,6 +378,8 @@ async function leaveRoom({ silent = false } = {}) {
   screenCards.forEach((c) => c.el.remove());
   screenCards.clear();
   S.chat = [];
+  S.typing.clear();
+  clearReply();
   if (!silent && wasIn) audio.beep('leave');
   render();
   renderChat();
@@ -368,7 +409,7 @@ function wantedTracks() {
     if (m.id === S.me.id || !m.sessionId) continue;
     if (m.mic) want.set(`${m.sessionId}/${m.mic}`, { kind: 'mic', uid: m.id, sessionId: m.sessionId, trackName: m.mic });
     if (m.screen && S.watching.has(m.id)) {
-      want.set(`${m.sessionId}/${m.screen.video}`, { kind: 'screen', uid: m.id, sessionId: m.sessionId, trackName: m.screen.video });
+      want.set(`${m.sessionId}/${m.screen.video}`, { kind: 'screen', uid: m.id, sessionId: m.sessionId, trackName: m.screen.video, simulcast: Boolean(m.screen.sim) });
       if (m.screen.audio) {
         want.set(`${m.sessionId}/${m.screen.audio}`, { kind: 'screenAudio', uid: m.id, sessionId: m.sessionId, trackName: m.screen.audio });
       }
@@ -419,7 +460,7 @@ async function reconcileOnce() {
   // Reserve the keys so a parallel pass does not pull them twice.
   add.forEach(([k, w]) => S.pulled.set(k, { mid: null, ...w }));
   const results = await sub
-    .pull(add.map(([k, w]) => ({ sessionId: w.sessionId, trackName: w.trackName, onTrack: (track) => attachTrack(k, w, track) })))
+    .pull(add.map(([k, w]) => ({ sessionId: w.sessionId, trackName: w.trackName, simulcast: w.simulcast, onTrack: (track) => attachTrack(k, w, track) })))
     .catch((err) => {
       console.warn('pull', err);
       return add.map(() => ({ ok: false }));
@@ -520,10 +561,11 @@ window.addEventListener('blur', () => setPtt(false));
 // ---------------------------------------------------------------------------
 async function startShare() {
   if (!S.room || !S.pub || S.screenStream) return;
+  const preset = SCREEN[S.settings.screen];
   let stream;
   try {
     stream = await navigator.mediaDevices.getDisplayMedia({
-      video: { frameRate: { ideal: 30, max: 30 }, width: { max: 1920 }, height: { max: 1080 } },
+      video: { frameRate: { ideal: preset.fps, max: preset.fps }, width: { max: preset.width }, height: { max: preset.height } },
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: false, restrictOwnAudio: true },
       systemAudio: 'include',
       selfBrowserSurface: 'exclude',
@@ -535,9 +577,16 @@ async function startShare() {
   }
   const video = stream.getVideoTracks()[0];
   const sound = stream.getAudioTracks()[0];
-  try { video.contentHint = 'motion'; } catch {}
+  try { video.contentHint = preset.hint; } catch {}
   const tag = Date.now().toString(36);
-  const items = [{ track: video, name: `screen-${tag}`, encodings: [{ maxBitrate: 2_500_000, maxFramerate: 30 }] }];
+  // Simulcast: full size, half size and quarter size. The voice server sends each viewer
+  // the best one their connection can take, and switches by itself when it changes.
+  const encodings = [
+    { rid: 'f', scaleResolutionDownBy: 1, maxBitrate: preset.bitrate, maxFramerate: preset.fps, priority: 'high' },
+    { rid: 'h', scaleResolutionDownBy: 2, maxBitrate: Math.round(preset.bitrate * 0.3), maxFramerate: Math.min(preset.fps, 30) },
+    { rid: 'q', scaleResolutionDownBy: 4, maxBitrate: Math.round(preset.bitrate * 0.1), maxFramerate: 15 },
+  ];
+  const items = [{ track: video, name: `screen-${tag}`, encodings }];
   if (sound) {
     const bitrate = QUALITY[S.settings.quality].screenAudio;
     try { sound.contentHint = 'music'; } catch {}
@@ -551,9 +600,17 @@ async function startShare() {
   try {
     S.screenStream = stream;
     S.screenTx = await S.pub.publish(items);
-    S.screenTracks = { video: items[0].name, audio: sound ? items[1].name : null };
+    S.screenTracks = { video: items[0].name, audio: sound ? items[1].name : null, sim: true };
+    try {
+      // Games: keep it smooth when the network struggles. Text: keep it sharp.
+      const sender = S.screenTx[0].sender;
+      const params = sender.getParameters();
+      params.degradationPreference = preset.keep;
+      await sender.setParameters(params);
+    } catch {}
     video.addEventListener('ended', () => stopShare());
     send({ t: 'media', ...mediaInfo() });
+    toast(`تشارك شاشتك بجودة "${preset.label}". تقدر تغيّرها من الإعدادات.`);
     render();
   } catch (err) {
     console.error('share', err);
@@ -603,29 +660,29 @@ function renderMe() {
   $('meAvatar').style.background = colorFor(me.id);
   $('meAvatar').textContent = Array.from(me.name.trim())[0] || '؟';
   $('meName').textContent = me.name;
-  const st = $('meStatus');
-  if (S.room) {
-    st.textContent = `متصل · ${roomById(S.room)?.name ?? ''}`;
-    st.className = 'me-status live';
-  } else {
-    st.textContent = S.online ? 'بالمجلس' : 'يتصل…';
-    st.className = 'me-status';
-  }
+  const st = $('statusBtn');
+  st.textContent = S.me.status || '+ حط حالتك';
+  st.classList.toggle('empty', !S.me.status);
+  st.title = 'غيّر حالتك';
 }
 
+const miniHtml = (m) => `<div class="mini${S.speaking.has(m.id) ? ' speaking' : ''}" data-speak="${esc(m.id)}">${avatar(m, 24)}
+  <span class="who"><span class="who-name">${esc(m.name)}</span>${m.status ? `<small>${esc(m.status)}</small>` : ''}</span>${memberStatusIcons(m)}</div>`;
+
 function renderRooms() {
+  const idle = S.members.filter((m) => !m.room);
   $('rooms').innerHTML = S.rooms
     .map((r) => {
       const ms = membersIn(r.id);
       const current = r.id === S.room;
       return `<button type="button" class="room${current ? ' current' : ''}" data-room="${r.id}" ${current ? 'aria-current="true"' : ''}>
         <div class="room-top">${icon(r.icon)}<span>${esc(r.name)}</span><span class="room-count">${num(ms.length)}</span></div>
-        ${ms.length ? `<div class="room-members">${ms
-          .map((m) => `<div class="mini${S.speaking.has(m.id) ? ' speaking' : ''}" data-speak="${esc(m.id)}">${avatar(m, 24)}<span>${esc(m.name)}</span>${memberStatusIcons(m)}</div>`)
-          .join('')}</div>` : ''}
+        ${ms.length ? `<div class="room-members">${ms.map(miniHtml).join('')}</div>` : ''}
       </button>`;
     })
-    .join('');
+    .join('') + (idle.length
+    ? `<div class="idle"><div class="section-label">بالمجلس بدون غرفة · ${num(idle.length)}</div>${idle.map(miniHtml).join('')}</div>`
+    : '');
 }
 
 function renderStage() {
@@ -670,6 +727,7 @@ function renderStage() {
         <span class="tile-badges">${memberStatusIcons(m)}</span>${volNote}
         ${avatar(m, 64)}
         <span class="tile-name">${esc(m.name)}${self ? ' (أنت)' : ''}</span>
+        ${m.status ? `<span class="tile-status">${esc(m.status)}</span>` : ''}
       </button>`;
     })
     .join('');
@@ -767,22 +825,47 @@ function renderNet() {
 }
 
 // Chat -----------------------------------------------------------------------
+const nearBottom = (box) => box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+const snippet = (m) => [m.text, m.img ? '📷 صورة' : ''].filter(Boolean).join(' · ');
+
 function msgHtml(msg, prev) {
-  const cont = prev && prev.uid === msg.uid && msg.ts - prev.ts < 3 * 60 * 1000;
-  return `<div class="msg${cont ? ' cont' : ''}">
+  const mine = msg.uid === S.me.id;
+  const cont = prev && prev.uid === msg.uid && msg.ts - prev.ts < 3 * 60 * 1000 && !msg.reply;
+  const reply = msg.reply
+    ? `<button type="button" class="quote" data-jump="${esc(msg.reply.id)}"><b>${esc(msg.reply.name)}</b><span>${esc(snippet(msg.reply))}</span></button>`
+    : '';
+  const img = msg.img
+    ? `<button type="button" class="msg-img" data-img="${esc(msg.img.id)}" aria-label="كبّر الصورة"><img src="/api/img/${esc(msg.img.id)}" alt="صورة من ${esc(msg.name)}" loading="lazy"${msg.img.w && msg.img.h ? ` width="${msg.img.w}" height="${msg.img.h}"` : ''}></button>`
+    : '';
+  const reacts = msg.reactions
+    ? `<div class="reacts">${Object.entries(msg.reactions)
+      .map(([e, who]) => `<button type="button" class="react${who.some((w) => w.id === S.me.id) ? ' mine' : ''}" data-react="${e}" title="${esc(who.map((w) => w.name).join('، '))}">${e}<span>${num(who.length)}</span></button>`)
+      .join('')}</div>`
+    : '';
+  const actions = `<div class="msg-actions">
+    <button type="button" data-emojis aria-label="تفاعل" title="تفاعل">😀</button>
+    <span class="emoji-row">${REACTIONS.map((e) => `<button type="button" data-react="${e}" aria-label="تفاعل ${e}">${e}</button>`).join('')}</span>
+    <button type="button" data-reply aria-label="رد" title="رد">${icon('reply')}</button>
+    ${mine ? `<button type="button" data-del aria-label="احذف" title="احذف">${icon('trash')}</button>` : ''}</div>`;
+  return `<div class="msg${cont ? ' cont' : ''}${mine ? ' mine' : ''}" data-mid="${esc(msg.id)}">
     ${avatar({ id: msg.uid, name: msg.name }, 36)}
     <div class="msg-body">
       <div class="msg-meta"><b>${esc(msg.name)}</b><time>${timeOf(msg.ts)}</time></div>
-      <p>${linkify(msg.text)}</p>
+      ${reply}${msg.text ? `<p>${linkify(msg.text)}</p>` : ''}${img}${reacts}
     </div>
+    ${actions}
   </div>`;
 }
 
-function renderChat() {
+function renderChat({ keepScroll = false } = {}) {
   const box = $('msgs');
   const input = $('chatInput');
+  const stick = !keepScroll || nearBottom(box);
+  const top = box.scrollTop;
   $('chatTitle').textContent = S.room ? `دردشة ${roomById(S.room)?.name ?? 'الغرفة'}` : 'دردشة الغرفة';
   input.disabled = !S.room;
+  $('imgInput').disabled = !S.room;
+  $('attachBtn').classList.toggle('disabled', !S.room);
   input.placeholder = S.room ? 'اكتب رسالة…' : 'ادخل غرفة عشان تكتب';
   if (!S.room) {
     box.innerHTML = '<p class="chat-empty">ادخل غرفة عشان تشوف دردشتها وتكتب فيها.</p>';
@@ -790,25 +873,163 @@ function renderChat() {
     box.innerHTML = '<p class="chat-empty">ما فيه رسائل للحين. ابدأ السالفة!</p>';
   } else {
     box.innerHTML = S.chat.map((m, i) => msgHtml(m, S.chat[i - 1])).join('');
-    box.scrollTop = box.scrollHeight;
+    box.scrollTop = stick ? box.scrollHeight : top;
   }
+  renderTyping();
   renderUnread();
 }
 
 function addChat(msg) {
   const box = $('msgs');
-  const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  const stick = nearBottom(box);
   const prev = S.chat[S.chat.length - 1];
   S.chat.push(msg);
   if (S.chat.length === 1) box.innerHTML = '';
   box.insertAdjacentHTML('beforeend', msgHtml(msg, prev));
-  if (nearBottom || msg.uid === S.me.id) box.scrollTop = box.scrollHeight;
+  if (stick || msg.uid === S.me.id) box.scrollTop = box.scrollHeight;
+  // Pictures change height once loaded; keep the newest message in view.
+  box.lastElementChild?.querySelector('img')?.addEventListener('load', () => {
+    if (stick || msg.uid === S.me.id) box.scrollTop = box.scrollHeight;
+  }, { once: true });
   const chatHidden = matchMedia('(max-width: 900px)').matches && S.tab !== 'chat';
   if (msg.uid !== S.me.id && (chatHidden || document.hidden)) {
     if (chatHidden) S.unread++;
     audio.beep('message');
   }
   renderUnread();
+}
+
+function updateChat(msg) {
+  const i = S.chat.findIndex((m) => m.id === msg.id);
+  if (i < 0) return;
+  S.chat[i] = msg;
+  const el = $('msgs').querySelector(`[data-mid="${CSS.escape(msg.id)}"]`);
+  if (!el) return;
+  const box = $('msgs');
+  const stick = nearBottom(box);
+  el.outerHTML = msgHtml(msg, S.chat[i - 1]);
+  if (stick) box.scrollTop = box.scrollHeight;
+}
+
+function removeChat(id) {
+  const before = S.chat.length;
+  S.chat = S.chat.filter((m) => m.id !== id);
+  if (S.chat.length === before) return;
+  if (S.replyTo?.id === id) clearReply();
+  renderChat({ keepScroll: true });
+}
+
+function renderTyping() {
+  const now = Date.now();
+  for (const [uid, t] of S.typing) if (t.until < now) S.typing.delete(uid);
+  const names = [...S.typing.values()].map((t) => t.name);
+  const el = $('typing');
+  el.textContent = !names.length ? ''
+    : names.length === 1 ? `${names[0]} يكتب…`
+      : names.length === 2 ? `${names[0]} و${names[1]} يكتبون…`
+        : 'كم واحد يكتبون…';
+}
+setInterval(() => { if (S.typing.size) renderTyping(); }, 1000);
+
+let lastTypingSent = 0;
+function noteTyping() {
+  const now = Date.now();
+  if (!S.room || now - lastTypingSent < 2500) return;
+  lastTypingSent = now;
+  send({ t: 'typing' });
+}
+
+function closeMsgActions() {
+  document.querySelectorAll('#msgs .msg.act').forEach((el) => el.classList.remove('act'));
+  document.querySelectorAll('#msgs .msg-actions.open').forEach((el) => el.classList.remove('open'));
+}
+$('msgs').addEventListener('mouseleave', (e) => {
+  if (!e.relatedTarget?.closest?.('#msgs')) closeMsgActions();
+});
+
+function startReply(id) {
+  const msg = S.chat.find((m) => m.id === id);
+  if (!msg) return;
+  S.replyTo = msg;
+  $('replyName').textContent = `رد على ${msg.name}`;
+  $('replySnippet').textContent = snippet(msg);
+  $('replyBar').hidden = false;
+  if (matchMedia('(max-width: 900px)').matches) setTab('chat');
+  $('chatInput').focus();
+}
+
+function clearReply() {
+  S.replyTo = null;
+  $('replyBar').hidden = true;
+}
+
+function jumpTo(id) {
+  const el = $('msgs').querySelector(`[data-mid="${CSS.escape(id)}"]`);
+  if (!el) { toast('الرسالة الأصلية انحذفت أو صارت قديمة'); return; }
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  el.classList.remove('flash');
+  void el.offsetWidth;
+  el.classList.add('flash');
+}
+
+// Pictures: shrink big photos before sending (max 1600px, WebP), keep GIFs as they are.
+const canvasBlob = (canvas, type, quality) => new Promise((resolve) => canvas.toBlob(resolve, type, quality));
+
+async function prepareImage(file) {
+  const bmp = await createImageBitmap(file);
+  const { width, height } = bmp;
+  if (file.type === 'image/gif' && file.size <= IMG_MAX) {
+    bmp.close?.();
+    return { blob: file, w: width, h: height };
+  }
+  const scale = Math.min(1, 1600 / Math.max(width, height));
+  const w = Math.max(1, Math.round(width * scale));
+  const h = Math.max(1, Math.round(height * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  canvas.getContext('2d').drawImage(bmp, 0, 0, w, h);
+  bmp.close?.();
+  let blob = await canvasBlob(canvas, 'image/webp', 0.86);
+  // Older Safari can't make WebP and silently returns PNG.
+  if (!blob || blob.type !== 'image/webp') blob = await canvasBlob(canvas, 'image/jpeg', 0.86);
+  if (blob && blob.size > IMG_MAX) blob = await canvasBlob(canvas, 'image/jpeg', 0.7);
+  return { blob, w, h };
+}
+
+let uploading = false;
+async function sendImage(file) {
+  if (!S.room || !file || uploading) return;
+  if (!file.type.startsWith('image/')) { toast('تقدر ترسل صور بس.', { error: true }); return; }
+  uploading = true;
+  const t = toast('يرفع الصورة…', { ms: 0 });
+  try {
+    const { blob, w, h } = await prepareImage(file);
+    if (!blob || blob.size > IMG_MAX) { toast('الصورة كبيرة مرة.', { error: true }); return; }
+    const res = await fetch(`/api/img?uid=${encodeURIComponent(S.me.id)}`, {
+      method: 'POST',
+      headers: { 'content-type': blob.type || 'application/octet-stream' },
+      body: blob,
+    });
+    if (!res.ok) throw new Error(`upload ${res.status}`);
+    const { id } = await res.json();
+    const input = $('chatInput');
+    send({ t: 'chat', text: input.value.trim(), img: { id, w, h }, replyTo: S.replyTo?.id });
+    input.value = '';
+    clearReply();
+  } catch (err) {
+    console.warn('image', err);
+    toast('ما قدرنا نرسل الصورة. جرّب مرة ثانية.', { error: true });
+  } finally {
+    t.remove();
+    uploading = false;
+  }
+}
+
+function openLightbox(id) {
+  const img = $('lightboxImg');
+  img.src = `/api/img/${id}`;
+  $('lightbox').showModal();
 }
 
 function renderUnread() {
@@ -941,7 +1162,12 @@ function openSettings() {
     if (r.value === 'ai') r.disabled = !aiNoiseSupported();
   });
   document.querySelectorAll('input[name=quality]').forEach((r) => { r.checked = r.value === S.settings.quality; });
+  document.querySelectorAll('input[name=screen]').forEach((r) => { r.checked = r.value === S.settings.screen; });
   $('setHeadset').checked = S.settings.headset;
+  $('setNotify').checked = S.settings.notify;
+  $('screenSettings').hidden = !canShare;
+  renderNotifyHint();
+  renderInstall();
   refreshDevices();
   $('settings').showModal();
 }
@@ -982,6 +1208,7 @@ $('settingsForm').addEventListener('submit', async (e) => {
   S.settings.noise = noise;
   S.settings.quality = quality;
   S.settings.headset = headset;
+  S.settings.screen = document.querySelector('input[name=screen]:checked')?.value || S.settings.screen;
   S.settings.pttKey = pendingKey.code;
   S.settings.pttLabel = pendingKey.label;
   const mode = document.querySelector('input[name=mode]:checked')?.value || 'open';
@@ -1011,6 +1238,163 @@ async function swapMic() {
     toast('ما قدرنا نغيّر المايك.', { error: true });
   }
 }
+
+// ---------------------------------------------------------------------------
+// Notifications when someone joins (Web Push)
+// ---------------------------------------------------------------------------
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+
+function renderNotifyHint(text) {
+  const hint = $('notifyHint');
+  const box = $('setNotify');
+  let msg = text || '';
+  if (!msg) {
+    if (IS_IOS && !STANDALONE) msg = 'على الآيفون: ثبّت الموقع على الشاشة الرئيسية أول (تحت قسم التطبيق)، وبعدها فعّل التنبيهات من التطبيق.';
+    else if (!pushSupported()) msg = 'متصفحك ما يدعم التنبيهات.';
+    else if (Notification.permission === 'denied') msg = 'التنبيهات مقفولة لهذا الموقع من إعدادات المتصفح. افتحها من هناك وبعدين فعّلها هنا.';
+  }
+  box.disabled = !pushSupported() || (IS_IOS && !STANDALONE);
+  hint.textContent = msg;
+  hint.hidden = !msg;
+}
+
+async function pushKey() {
+  const res = await fetch('/api/push/key');
+  const { key } = await res.json();
+  if (!key) throw Object.assign(new Error('no key'), { code: 'server' });
+  return key;
+}
+
+const b64uBytes = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+const sameKey = (a, b) => a && b && a.byteLength === b.byteLength && new Uint8Array(a).every((x, i) => x === b[i]);
+
+async function subscribePush({ ask }) {
+  if (!pushSupported()) throw Object.assign(new Error('unsupported'), { code: 'unsupported' });
+  if (ask && Notification.permission !== 'granted') {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') throw Object.assign(new Error('denied'), { code: 'denied' });
+  }
+  if (Notification.permission !== 'granted') throw Object.assign(new Error('denied'), { code: 'denied' });
+  const reg = await navigator.serviceWorker.ready;
+  const key = b64uBytes(await pushKey());
+  let sub = await reg.pushManager.getSubscription();
+  if (sub && !sameKey(sub.options?.applicationServerKey, key)) {
+    await sub.unsubscribe().catch(() => {});
+    sub = null;
+  }
+  sub ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  send({ t: 'push', on: true, sub: sub.toJSON() });
+}
+
+async function setNotify(on) {
+  if (on) {
+    try {
+      await subscribePush({ ask: true });
+      S.settings.notify = true;
+      toast('تمام! بننبهك إذا أحد دخل غرفة وأنت مو موجود.');
+    } catch (err) {
+      console.warn('push', err);
+      S.settings.notify = false;
+      $('setNotify').checked = false;
+      renderNotifyHint(err.code === 'denied' ? 'ما سمحت بالتنبيهات. تقدر تسمح لها من إعدادات المتصفح.' : err.code === 'server' ? 'التنبيهات مو مجهّزة في السيرفر للحين.' : 'ما قدرنا نفعّل التنبيهات على هذا الجهاز.');
+    }
+  } else {
+    S.settings.notify = false;
+    send({ t: 'push', on: false });
+    try { (await (await navigator.serviceWorker?.ready)?.pushManager.getSubscription())?.unsubscribe(); } catch {}
+  }
+  store.set('settings', S.settings);
+}
+
+// After every (re)connect, make sure the server has this device's current subscription.
+async function syncPush() {
+  if (!S.settings.notify) return;
+  try {
+    await subscribePush({ ask: false });
+  } catch (err) {
+    if (err.code === 'denied' || err.code === 'unsupported') {
+      S.settings.notify = false;
+      store.set('settings', S.settings);
+      send({ t: 'push', on: false });
+    }
+  }
+}
+
+$('setNotify').addEventListener('change', (e) => setNotify(e.target.checked));
+
+// Tapping a notification opens the site with ?room=…; offer to go straight in.
+function showInvite(roomId = S.invite) {
+  S.invite = null;
+  if (new URLSearchParams(location.search).has('room')) history.replaceState(null, '', location.pathname);
+  const room = roomById(roomId);
+  if (!room || S.room === roomId) return;
+  const el = toast('', { ms: 12000 });
+  el.classList.add('action');
+  const who = membersIn(roomId).map((m) => m.name);
+  el.innerHTML = `<span>${who.length ? `${esc(who.join('، '))} في ${esc(room.name)}` : esc(room.name)}</span>
+    <button type="button" class="btn btn-accent">ادخل الحين</button>`;
+  el.querySelector('button').addEventListener('click', () => { el.remove(); joinRoom(roomId); });
+}
+navigator.serviceWorker?.addEventListener('message', (e) => {
+  if (e.data?.t === 'open-room') showInvite(e.data.room);
+});
+
+// ---------------------------------------------------------------------------
+// Install as an app (PWA)
+// ---------------------------------------------------------------------------
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  S.installPrompt = e;
+  renderInstall();
+});
+window.addEventListener('appinstalled', () => {
+  S.installPrompt = null;
+  renderInstall();
+  toast('ثبّتنا مجلس سعود على جهازك');
+});
+
+function renderInstall() {
+  const btn = $('installBtn');
+  const hint = $('installHint');
+  btn.hidden = !S.installPrompt;
+  if (STANDALONE) hint.textContent = 'أنت فاتح مجلس سعود كتطبيق.';
+  else if (S.installPrompt) hint.textContent = 'يصير له أيقونة على جهازك ويفتح بصفحة كاملة مثل التطبيقات.';
+  else if (IS_IOS) hint.textContent = 'على الآيفون: افتح الموقع من سفاري، اضغط زر المشاركة، واختر "إضافة إلى الشاشة الرئيسية".';
+  else hint.textContent = 'من قائمة المتصفح اختر "تثبيت التطبيق" أو "إضافة إلى الشاشة الرئيسية".';
+}
+
+$('installBtn').addEventListener('click', async () => {
+  const prompt = S.installPrompt;
+  if (!prompt) return;
+  S.installPrompt = null;
+  prompt.prompt();
+  try { await prompt.userChoice; } catch {}
+  renderInstall();
+});
+
+// ---------------------------------------------------------------------------
+// Custom status ("ألعب فالورانت")
+// ---------------------------------------------------------------------------
+function setStatus(text) {
+  S.me.status = Array.from(String(text || '').trim()).slice(0, 40).join('');
+  store.set('status', S.me.status);
+  send({ t: 'status', text: S.me.status });
+  renderMe();
+}
+$('statusBtn').addEventListener('click', () => {
+  $('statusInput').value = S.me.status;
+  $('statusDlg').showModal();
+  $('statusInput').focus();
+});
+$('statusChips').addEventListener('click', (e) => {
+  const chip = e.target.closest('[data-status]');
+  if (!chip) return;
+  $('statusInput').value = chip.dataset.status;
+  $('statusInput').focus();
+});
+$('statusForm').addEventListener('submit', () => setStatus($('statusInput').value));
+$('statusClear').addEventListener('click', () => { setStatus(''); $('statusDlg').close(); });
+$('statusClose').addEventListener('click', () => $('statusDlg').close());
 
 // ---------------------------------------------------------------------------
 // Events
@@ -1054,7 +1438,38 @@ document.addEventListener('click', (e) => {
     return;
   }
   const tab = e.target.closest('.tabs [data-tab]');
-  if (tab) setTab(tab.dataset.tab);
+  if (tab) { setTab(tab.dataset.tab); return; }
+
+  // Chat message actions
+  const msgEl = e.target.closest('#msgs .msg');
+  if (!msgEl) {
+    closeMsgActions();
+    return;
+  }
+  const mid = msgEl.dataset.mid;
+  const emojis = e.target.closest('[data-emojis]');
+  if (emojis) {
+    msgEl.classList.add('act');
+    emojis.parentElement.classList.add('open');
+    return;
+  }
+  const react = e.target.closest('[data-react]');
+  if (react) { send({ t: 'react', id: mid, emoji: react.dataset.react }); closeMsgActions(); return; }
+  if (e.target.closest('[data-reply]')) { msgEl.classList.remove('act'); startReply(mid); return; }
+  if (e.target.closest('[data-del]')) {
+    msgEl.classList.remove('act');
+    if (confirm('تحذف الرسالة؟')) send({ t: 'chat-del', id: mid });
+    return;
+  }
+  const jump = e.target.closest('[data-jump]');
+  if (jump) { jumpTo(jump.dataset.jump); return; }
+  const img = e.target.closest('[data-img]');
+  if (img) { openLightbox(img.dataset.img); return; }
+  if (e.target.closest('a')) return;
+  // Tap a message to show its actions (phones have no hover).
+  const wasOpen = msgEl.classList.contains('act');
+  closeMsgActions();
+  if (!wasOpen) msgEl.classList.add('act');
 });
 
 $('micBtn').addEventListener('click', toggleMute);
@@ -1079,9 +1494,38 @@ $('chatForm').addEventListener('submit', (e) => {
   const input = $('chatInput');
   const text = input.value.trim();
   if (!text || !S.room) return;
-  send({ t: 'chat', text });
+  send({ t: 'chat', text, replyTo: S.replyTo?.id });
   input.value = '';
+  clearReply();
 });
+$('chatInput').addEventListener('input', noteTyping);
+$('chatInput').addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.replyTo) { e.stopPropagation(); clearReply(); } });
+$('replyCancel').addEventListener('click', clearReply);
+$('imgInput').addEventListener('change', (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = '';
+  sendImage(file);
+});
+$('chatInput').addEventListener('paste', (e) => {
+  const file = [...(e.clipboardData?.files || [])].find((f) => f.type.startsWith('image/'));
+  if (file) { e.preventDefault(); sendImage(file); }
+});
+{
+  const panel = document.querySelector('.chat');
+  let depth = 0;
+  const hasFile = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+  panel.addEventListener('dragenter', (e) => { if (!hasFile(e) || !S.room) return; depth++; $('dropHint').hidden = false; });
+  panel.addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; $('dropHint').hidden = true; } });
+  panel.addEventListener('dragover', (e) => { if (hasFile(e) && S.room) e.preventDefault(); });
+  panel.addEventListener('drop', (e) => {
+    depth = 0;
+    $('dropHint').hidden = true;
+    if (!hasFile(e) || !S.room) return;
+    e.preventDefault();
+    sendImage([...e.dataTransfer.files].find((f) => f.type.startsWith('image/')));
+  });
+}
+$('lightbox').addEventListener('click', () => $('lightbox').close());
 
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && audio.ctx && audio.ctx.state !== 'running') audio.ctx.resume().catch(() => {});
@@ -1094,6 +1538,7 @@ document.addEventListener('pointerdown', () => {
 // Start
 // ---------------------------------------------------------------------------
 function start() {
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch((err) => console.warn('sw', err));
   $('login').hidden = true;
   $('app').hidden = false;
   if (isTouch) document.body.classList.add('touch');
@@ -1120,4 +1565,4 @@ else {
 }
 
 // Handy for debugging from the browser console.
-window.__majlis = { S, audio };
+window.__majlis = { S, audio, send };

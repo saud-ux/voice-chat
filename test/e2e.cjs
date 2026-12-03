@@ -1,8 +1,10 @@
-// End-to-end test: two people join a room, hear each other, chat, mute, share a screen, leave.
+// End-to-end test: two people join a room, hear each other, chat (replies, reactions, pictures),
+// mute, share a screen, leave; status, notifications and the installable app.
 // Usage: node test/e2e.cjs [baseUrl] [--fake-sfu]
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
+const http = require('http');
 
 const BASE = process.argv[2] || 'http://127.0.0.1:8787';
 const FAKE = process.argv.includes('--fake-sfu');
@@ -32,7 +34,8 @@ async function waitFor(page, fn, arg, timeout = 15000) {
   }
 
   async function person(name, viewport) {
-    const ctx = await browser.newContext({ viewport, permissions: ['microphone'], baseURL: BASE, ignoreHTTPSErrors: true });
+    // Service workers are tested separately; here they'd hide requests from the fake SFU routing.
+    const ctx = await browser.newContext({ viewport, permissions: ['microphone'], baseURL: BASE, ignoreHTTPSErrors: true, serviceWorkers: 'block' });
     if (FAKE) {
       await ctx.route('**/api/sfu/**', async (route) => {
         const req = route.request();
@@ -43,6 +46,7 @@ async function waitFor(page, fn, arg, timeout = 15000) {
       });
     }
     const page = await ctx.newPage();
+    page.on('dialog', (d) => d.accept());
     page.on('pageerror', (e) => console.log(`[${name}] pageerror`, e.message));
     page.on('console', (m) => { if (m.type() === 'error') console.log(`[${name}] console`, m.text()); });
     await page.goto('/');
@@ -55,6 +59,14 @@ async function waitFor(page, fn, arg, timeout = 15000) {
   const a = await person('سعود', { width: 1440, height: 860 });
   const b = await person('خالد', { width: 1440, height: 860 });
   check(await waitFor(a, () => window.__majlis.S.members.length === 2), 'both people show as online');
+
+  // Custom status
+  await a.click('#statusBtn');
+  await a.click('#statusChips [data-status="🎮 ألعب"]');
+  await a.fill('#statusInput', 'ألعب فالورانت');
+  await a.click('#statusForm button[type=submit]');
+  check(await waitFor(b, () => [...document.querySelectorAll('.who small')].some((el) => el.textContent === 'ألعب فالورانت')), 'B sees A status "ألعب فالورانت"');
+  check(await a.$eval('#statusBtn', (el) => el.textContent) === 'ألعب فالورانت', 'A sees own status under the name');
   await a.screenshot({ path: `${OUT}/01-lobby.png` });
 
   await a.click('.lobby-room[data-room="game1"]');
@@ -88,6 +100,48 @@ async function waitFor(page, fn, arg, timeout = 15000) {
   await a.press('#chatInput', 'Enter');
   check(await waitFor(b, () => document.querySelector('#msgs')?.textContent.includes('جاهزين')), 'B sees A chat message');
   check(await b.$eval('#msgs a', (el) => el.href).catch(() => '') === 'https://example.com/', 'links in chat are clickable');
+
+  // Typing indicator
+  await b.fill('#chatInput', 'لحظة');
+  check(await waitFor(a, () => document.querySelector('#typing').textContent.includes('خالد يكتب')), 'A sees "خالد يكتب…"');
+  await b.fill('#chatInput', 'جاهز يا بطل');
+  await b.press('#chatInput', 'Enter');
+  check(await waitFor(a, () => document.querySelector('#msgs').textContent.includes('جاهز يا بطل') && !document.querySelector('#typing').textContent), 'typing note clears when the message arrives');
+
+  // Reply
+  const lastMsg = (text) => `#msgs .msg:has-text("${text}")`;
+  await a.click(`${lastMsg('جاهز يا بطل')} p`);
+  await a.click(`${lastMsg('جاهز يا بطل')} [data-reply]`);
+  check(await a.isVisible('#replyBar'), 'reply bar shows who you reply to');
+  await a.fill('#chatInput', 'يلا ندخل');
+  await a.press('#chatInput', 'Enter');
+  check(await waitFor(b, () => [...document.querySelectorAll('#msgs .quote')].some((q) => q.textContent.includes('خالد') && q.textContent.includes('جاهز يا بطل'))), 'B sees the reply quoting the original');
+  check(await a.isHidden('#replyBar'), 'reply bar closes after sending');
+
+  // Reactions
+  await b.click(`${lastMsg('يلا ندخل')} p`);
+  await b.click(`${lastMsg('يلا ندخل')} [data-emojis]`);
+  await b.click(`${lastMsg('يلا ندخل')} .msg-actions [data-react="🔥"]`);
+  check(await waitFor(a, () => [...document.querySelectorAll('#msgs .react')].some((r) => r.textContent.includes('🔥') && r.textContent.includes('١'))), 'A sees B\'s 🔥 reaction');
+  await b.click(`${lastMsg('يلا ندخل')} .react`);
+  check(await waitFor(a, () => !document.querySelector('#msgs .react')), 'tapping the reaction again removes it');
+
+  // Delete own message only
+  check(await b.$$eval(`${lastMsg('يلا ندخل')} [data-del]`, (els) => els.length) === 0, 'B has no delete button on A\'s message');
+  await a.click(`${lastMsg('يلا ندخل')} p`);
+  await a.click(`${lastMsg('يلا ندخل')} [data-del]`);
+  check(await waitFor(b, () => !document.querySelector('#msgs').textContent.includes('يلا ندخل')), 'A deletes own message for everyone');
+
+  // Picture
+  await a.setInputFiles('#imgInput', path.join(__dirname, '..', 'public', 'icons', 'icon-512.png'));
+  check(await waitFor(b, () => { const img = document.querySelector('#msgs .msg-img img'); return img && img.complete && img.naturalWidth > 0; }), 'B sees the picture A sent');
+  const imgType = await b.evaluate(async () => (await fetch(document.querySelector('#msgs .msg-img img').src)).headers.get('content-type'));
+  console.log('      picture sent as:', imgType);
+  check(/image\/(webp|jpeg)/.test(imgType), 'picture was compressed before sending');
+  await b.click('#msgs .msg-img');
+  check(await waitFor(b, () => document.querySelector('#lightbox').open && document.querySelector('#lightboxImg').naturalWidth > 0, null, 5000), 'tapping a picture opens it big');
+  await b.screenshot({ path: `${OUT}/02b-chat.png` });
+  await b.click('#lightbox');
 
   // Mute shows on the other side
   await a.click('#micBtn');
@@ -123,6 +177,12 @@ async function waitFor(page, fn, arg, timeout = 15000) {
     check(await waitFor(b, () => { const v = document.querySelector('.screen-card video'); return v && v.videoWidth > 0; }, null, 15000), 'B sees A screen video');
     const stereo = await a.evaluate(() => /stereo=1/.test(window.__majlis.S.pub.pc.remoteDescription.sdp));
     check(stereo, 'screen audio negotiated as stereo (if the screen had audio)');
+    check(await a.evaluate(() => /a=simulcast:send f;h;q/.test(window.__majlis.S.pub.pc.localDescription.sdp)), 'screen is offered in 3 sizes (simulcast f/h/q)');
+    check(await a.evaluate(() => window.__majlis.S.screenStream.getVideoTracks()[0].getConstraints().frameRate?.max === 60), 'screen captured at up to 60 fps');
+    if (FAKE) {
+      const asked = await sfuPage.evaluate(() => window.fakeSfu.requests.some((r) => r.body?.tracks?.some((t) => t.simulcast?.preferredRid === 'f' && t.simulcast.priorityOrdering === 'asciibetical')));
+      check(asked, 'viewer asks for the best size with automatic fallback');
+    }
     await b.screenshot({ path: `${OUT}/03-screen.png` });
     await a.click('#shareBtn');
     check(await waitFor(b, () => !document.querySelector('.screen-card')), 'screen card disappears after stop');
@@ -134,12 +194,53 @@ async function waitFor(page, fn, arg, timeout = 15000) {
   check(await waitFor(b, () => window.__majlis.S.pulled.size === 0), 'B dropped A tracks after A left');
   await b.click('#leaveBtn');
   check(await waitFor(b, () => !window.__majlis.S.room), 'B left');
+  check(await waitFor(a, () => document.querySelector('.idle')?.textContent.includes('خالد')), 'A sees B online without a room');
+
+  // Notifications: A (in a room) and B (not in a room) subscribe; when someone new joins, only B is pinged.
+  const { makeSubscription, receive } = await import('./push-receiver.mjs');
+  const pushes = [];
+  const pushServer = http.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => { pushes.push({ path: req.url, headers: req.headers, body: Buffer.concat(chunks) }); res.writeHead(201); res.end(); });
+  });
+  const local = !/^https:/.test(BASE);
+  let subB = null;
+  if (local) {
+    await new Promise((r) => pushServer.listen(9911, '127.0.0.1', r));
+    // Earlier test runs leave subscriptions behind (people who are offline now), so tag this run's.
+    const run = Date.now().toString(36);
+    const subA = await makeSubscription(`http://127.0.0.1:9911/push/${run}/a`);
+    subB = await makeSubscription(`http://127.0.0.1:9911/push/${run}/b`);
+    pushServer.run = run;
+    await a.evaluate((sub) => window.__majlis.send({ t: 'push', on: true, sub }), subA.json);
+    await b.evaluate((sub) => window.__majlis.send({ t: 'push', on: true, sub }), subB.json);
+    await sleep(300);
+  }
 
   // Phone layout
   const p = await person('ريان', { width: 390, height: 844 });
   await p.click('.lobby-room[data-room="talk"]');
   check(await waitFor(p, () => window.__majlis.S.micTx && !window.__majlis.S.joining), 'phone user joined talk');
   check(await waitFor(p, () => [...window.__majlis.S.pulled.values()].some((x) => x.mid)), 'phone user receives audio');
+  if (local) {
+    const mine = () => pushes.filter((x) => x.path.startsWith(`/push/${pushServer.run}/`));
+    for (let i = 0; i < 30 && !mine().length; i++) await sleep(200);
+    await sleep(500);
+    const got1 = mine();
+    check(got1.length === 1 && got1[0].path.endsWith('/b'), 'only the person outside a room gets a notification');
+    if (got1[0]) {
+      try {
+        const got = await receive(subB, got1[0].headers, got1[0].body);
+        const note = JSON.parse(got.payload);
+        console.log('      notification:', note.body);
+        check(note.body === 'ريان دخل سوالف' && note.room === 'talk', 'notification says "ريان دخل سوالف"');
+      } catch (err) {
+        check(false, `notification decrypts (${err.message})`);
+      }
+    }
+    pushServer.close();
+  }
   await sleep(500);
   await p.screenshot({ path: `${OUT}/04-phone-call.png` });
   await p.click('.tabs [data-tab="rooms"]');
@@ -149,6 +250,18 @@ async function waitFor(page, fn, arg, timeout = 15000) {
   await p.click('.tabs [data-tab="chat"]');
   await sleep(300);
   await p.screenshot({ path: `${OUT}/06-phone-chat.png` });
+
+  // Installable app: manifest, icons, and a working service worker.
+  const ctxApp = await browser.newContext({ baseURL: BASE, ignoreHTTPSErrors: true });
+  const app = await ctxApp.newPage();
+  await app.goto('/');
+  const manifest = await app.evaluate(async () => (await fetch(document.querySelector('link[rel=manifest]').href)).json());
+  check(manifest.display === 'standalone' && manifest.icons.some((i) => i.purpose === 'maskable'), 'app manifest is installable (standalone + maskable icon)');
+  const iconsOk = await app.evaluate(async (list) => (await Promise.all(list.map((i) => fetch(i.src)))).every((r) => r.ok && r.headers.get('content-type') === 'image/png'), manifest.icons);
+  check(iconsOk, 'app icons load');
+  await app.fill('#loginName', 'تجربة');
+  await app.click('#loginForm button[type=submit]');
+  check(await waitFor(app, async () => (await navigator.serviceWorker.ready).active?.state === 'activated', null, 10000), 'service worker is active');
 
   // Reload restores identity, other tab is replaced
   console.log(failures ? `\n${failures} check(s) failed` : '\nAll checks passed');

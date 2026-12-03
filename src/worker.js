@@ -1,5 +1,6 @@
-import { Majlis } from './majlis.js';
+import { Majlis, IMG_MAX } from './majlis.js';
 import { serveStatic } from './static.js';
+import { publicKeyOf } from './push.js';
 
 export { Majlis };
 
@@ -25,14 +26,36 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
 
+    const majlis = () => env.MAJLIS.get(env.MAJLIS.idFromName('main'));
+
     if (path === '/ws') {
       if (request.headers.get('Upgrade') !== 'websocket') return new Response('Expected WebSocket', { status: 426 });
-      const stub = env.MAJLIS.get(env.MAJLIS.idFromName('main'));
-      return stub.fetch(request);
+      return majlis().fetch(request);
+    }
+
+    // Chat pictures: upload (POST /api/img) and view (GET /api/img/<id>).
+    if (path === '/api/img' && request.method === 'POST') {
+      if (Number(request.headers.get('content-length') || IMG_MAX + 1) > IMG_MAX) return json({ error: 'too_large' }, 413);
+      return majlis().fetch(request);
+    }
+    if (/^\/api\/img\/[0-9a-f-]{36}$/.test(path) && (request.method === 'GET' || request.method === 'HEAD')) {
+      return majlis().fetch(request);
+    }
+
+    // Public half of the key that signs notifications.
+    if (path === '/api/push/key') {
+      let key = null;
+      try { key = env.VAPID_PRIVATE_JWK ? publicKeyOf(JSON.parse(env.VAPID_PRIVATE_JWK)) : null; } catch {}
+      return json({ key });
     }
 
     if (path === '/api/health') {
-      return json({ ok: true, sfu: Boolean(env.SFU_APP_ID && env.SFU_APP_SECRET), turn: Boolean(env.TURN_KEY_ID && env.TURN_KEY_API_TOKEN) });
+      return json({
+        ok: true,
+        sfu: Boolean(env.SFU_APP_ID && env.SFU_APP_SECRET),
+        turn: Boolean(env.TURN_KEY_ID && env.TURN_KEY_API_TOKEN),
+        push: Boolean(env.VAPID_PRIVATE_JWK),
+      });
     }
 
     if (path === '/api/ice') return iceServers(env);

@@ -6,6 +6,13 @@
 <meta name="theme-color" content="#111214">
 <title>مجلس سعود</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="مجلس سعود">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="description" content="غرف صوتية للشلة: سوالف ولعب ومشاركة شاشة">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap">
@@ -28,6 +35,10 @@
     <symbol id="i-expand" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></symbol>
     <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
     <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1M16 4a4 4 0 0 1 0 8M22 21v-1a6 6 0 0 0-4-5.7"/></symbol>
+    <symbol id="i-reply" viewBox="0 0 24 24"><path d="M15 17l5-5-5-5M20 12h-9a7 7 0 0 0-7 7v1"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></symbol>
     <symbol id="i-ptt" viewBox="0 0 24 24"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12M11 11.5v-2a1.5 1.5 0 0 1 3 0V12M14 10.5a1.5 1.5 0 0 1 3 0V12M17 11.5a1.5 1.5 0 0 1 3 0V16a6 6 0 0 1-6 6h-2a6 6 0 0 1-5-2.7L4.3 15a1.5 1.5 0 0 1 2.5-1.7L8 15"/></symbol>
   </defs>
 </svg>
@@ -58,7 +69,7 @@
       <div id="meAvatar" class="avatar avatar-40"></div>
       <div class="me-info">
         <b id="meName"></b>
-        <span id="meStatus" class="me-status"></span>
+        <button type="button" id="statusBtn" class="status-btn"></button>
       </div>
       <button type="button" id="settingsBtn" class="icon-btn" aria-label="الإعدادات"><svg><use href="#i-gear"/></svg></button>
     </div>
@@ -88,11 +99,22 @@
   <aside class="panel chat" aria-label="دردشة الغرفة">
     <h2 class="chat-head"><svg><use href="#i-chat"/></svg><span id="chatTitle">دردشة الغرفة</span></h2>
     <div id="msgs" class="msgs" aria-live="polite"></div>
+    <div id="typing" class="typing" aria-live="polite"></div>
+    <div id="replyBar" class="reply-bar" hidden>
+      <svg><use href="#i-reply"/></svg>
+      <div class="reply-text"><b id="replyName"></b><span id="replySnippet"></span></div>
+      <button type="button" class="icon-btn" id="replyCancel" aria-label="إلغاء الرد"><svg><use href="#i-x"/></svg></button>
+    </div>
     <form id="chatForm" class="chat-form">
+      <label class="icon-btn attach" id="attachBtn" title="أرسل صورة">
+        <input type="file" id="imgInput" accept="image/*" class="sr-only">
+        <svg><use href="#i-image"/></svg><span class="sr-only">أرسل صورة</span>
+      </label>
       <label for="chatInput" class="sr-only">اكتب رسالة</label>
       <input id="chatInput" class="input" maxlength="500" autocomplete="off" placeholder="اكتب رسالة…">
       <button type="submit" class="btn btn-accent btn-square" aria-label="إرسال"><svg><use href="#i-send"/></svg></button>
     </form>
+    <div class="drop-hint" id="dropHint" hidden>افلت الصورة هنا عشان ترسلها</div>
   </aside>
 
   <!-- Phone tabs -->
@@ -152,8 +174,56 @@
 
     <label class="check"><input type="checkbox" id="setHeadset"><span>أستخدم سماعة رأس (يطفي إلغاء الصدى ويخلي صوتك أنقى)</span></label>
 
+    <div id="screenSettings">
+    <div class="label">جودة مشاركة الشاشة</div>
+    <div class="seg seg-3" role="radiogroup">
+      <label><input type="radio" name="screen" value="smooth"><span>سلسة ٦٠ إطار</span></label>
+      <label><input type="radio" name="screen" value="sharp"><span>نص واضح</span></label>
+      <label><input type="radio" name="screen" value="saver"><span>موفّرة</span></label>
+    </div>
+    <p class="hint">السلسة للألعاب والحركة، والنص الواضح للكود والمستندات. اللي نتهم ضعيف يستقبلون نسخة أخف تلقائياً.</p>
+    </div>
+
+    <div class="label">التنبيهات</div>
+    <label class="check"><input type="checkbox" id="setNotify"><span>نبّهني إذا أحد دخل غرفة وأنا مو موجود</span></label>
+    <p class="hint" id="notifyHint" hidden></p>
+
+    <div class="label">التطبيق</div>
+    <button type="button" id="installBtn" class="btn btn-wide" hidden><svg><use href="#i-download"/></svg><span>ثبّت مجلس سعود على جهازك</span></button>
+    <p class="hint" id="installHint"></p>
+
     <button type="submit" class="btn btn-accent btn-wide">حفظ</button>
   </form>
+</dialog>
+
+<!-- Custom status -->
+<dialog id="statusDlg" class="panel dialog">
+  <form method="dialog" id="statusForm">
+    <div class="dialog-head">
+      <h2>حالتك</h2>
+      <button type="button" class="icon-btn" id="statusClose" aria-label="إغلاق"><svg><use href="#i-x"/></svg></button>
+    </div>
+    <p class="hint">تطلع جنب اسمك عند الكل.</p>
+    <label for="statusInput" class="label">وش تسوي الحين؟</label>
+    <input id="statusInput" class="input" maxlength="40" autocomplete="off" placeholder="مثلاً: ألعب فالورانت">
+    <div class="chips" id="statusChips">
+      <button type="button" data-status="🎮 ألعب">🎮 ألعب</button>
+      <button type="button" data-status="💬 فاضي أسولف">💬 فاضي أسولف</button>
+      <button type="button" data-status="⏳ مشغول شوي">⏳ مشغول شوي</button>
+      <button type="button" data-status="🍽️ آكل وراجع">🍽️ آكل وراجع</button>
+      <button type="button" data-status="🚗 برا البيت">🚗 برا البيت</button>
+      <button type="button" data-status="💤 نايم">💤 نايم</button>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" id="statusClear" class="btn">امسح الحالة</button>
+      <button type="submit" class="btn btn-accent">حفظ</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Full-size picture -->
+<dialog id="lightbox" class="lightbox" aria-label="الصورة">
+  <img id="lightboxImg" alt="">
 </dialog>
 
 <div id="toasts" class="toasts" aria-live="assertive"></div>

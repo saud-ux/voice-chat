@@ -4,7 +4,7 @@
   "main": "src/worker.js",
   "compatibility_date": "2026-11-20",
   // The page files in public/ are bundled into the worker by this build step.
-  "build": { "command": "node scripts/build-static.mjs" },
+  "build": { "command": "node scripts/build-static.mjs", "watch_dir": ["public", "scripts"] },
   "durable_objects": {
     "bindings": [{ "name": "MAJLIS", "class_name": "Majlis" }]
   },
