@@ -30,7 +30,7 @@ https://majlis-saud.hollowzulfi.workers.dev
   last 60 messages of each room; paste, drag-drop or the picture button).
 - Status next to your name ("🎮 ألعب فالورانت"), shown in the room list and on call tiles;
   people online without a room are listed too.
-- Screen share presets: سلسة 1080p60 (6 Mbps), نص واضح up to 1440p30, موفّرة 720p30.
+- Screen share is always 1080p at 60 fps (up to 6 Mbps).
   Sent as simulcast (full/half/quarter size); the SFU gives each viewer the best size their connection takes.
 
 ## Installable app and notifications

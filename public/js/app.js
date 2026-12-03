@@ -22,27 +22,23 @@ const STANDALONE = matchMedia('(display-mode: standalone)').matches || navigator
 // Opus bitrates (bits/second): always the highest quality.
 const QUALITY = { mic: 128000, screenAudio: 256000 };
 
-// Screen share presets. Each is sent in three sizes (full, half, quarter) so viewers
+// Screen share: always 1080p at 60 fps, sent in three sizes (full, half, quarter) so viewers
 // with weak internet automatically get a lighter copy instead of a frozen picture.
-const SCREEN = {
-  smooth: { label: 'سلسة ٦٠ إطار', width: 1920, height: 1080, fps: 60, bitrate: 6_000_000, hint: 'motion', keep: 'maintain-framerate' },
-  sharp: { label: 'نص واضح', width: 2560, height: 1440, fps: 30, bitrate: 5_000_000, hint: 'detail', keep: 'maintain-resolution' },
-  saver: { label: 'موفّرة', width: 1280, height: 720, fps: 30, bitrate: 1_500_000, hint: 'motion', keep: 'balanced' },
-};
+const SCREEN = { width: 1920, height: 1080, fps: 60, bitrate: 6_000_000, hint: 'motion', keep: 'maintain-framerate' };
 
 const REACTIONS = ['👍', '😂', '❤️', '🔥', '😮', '😢'];
 const IMG_MAX = 1_500_000;
 
 function loadSettings() {
   const saved = store.get('settings', {});
-  const s = { mode: 'open', pttKey: 'KeyV', pttLabel: 'V', micId: '', screen: 'smooth', notify: false, ...saved };
+  const s = { mode: 'open', pttKey: 'KeyV', pttLabel: 'V', micId: '', notify: false, ...saved };
   delete s.quality; // older versions let people pick a lower voice quality
   // Noise removal is not a choice: AI on computers, the browser's own filter on phones
   // (the AI model is too heavy for some phones) and where AI isn't supported.
   // Echo cancellation is always on, so people on speakers don't echo the room back.
   delete s.headset;
   s.noise = !IS_PHONE && aiNoiseSupported() ? 'ai' : 'browser';
-  if (!SCREEN[s.screen]) s.screen = 'smooth';
+  delete s.screen; // older versions let people pick a screen-share quality
   return s;
 }
 
@@ -558,7 +554,7 @@ window.addEventListener('blur', () => setPtt(false));
 // ---------------------------------------------------------------------------
 async function startShare() {
   if (!S.room || !S.pub || S.screenStream) return;
-  const preset = SCREEN[S.settings.screen];
+  const preset = SCREEN;
   let stream;
   try {
     stream = await navigator.mediaDevices.getDisplayMedia({
@@ -607,7 +603,6 @@ async function startShare() {
     } catch {}
     video.addEventListener('ended', () => stopShare());
     send({ t: 'media', ...mediaInfo() });
-    toast(`تشارك شاشتك بجودة "${preset.label}". تقدر تغيّرها من الإعدادات.`);
     render();
   } catch (err) {
     console.error('share', err);
@@ -1154,9 +1149,7 @@ function openSettings() {
   document.querySelectorAll('input[name=mode]').forEach((r) => { r.checked = r.value === S.settings.mode; });
   pendingKey = { code: S.settings.pttKey, label: S.settings.pttLabel };
   $('setKey').textContent = `الزر الحالي: ${pendingKey.label} (اضغط عشان تغيّره)`;
-  document.querySelectorAll('input[name=screen]').forEach((r) => { r.checked = r.value === S.settings.screen; });
   $('setNotify').checked = S.settings.notify;
-  $('screenSettings').hidden = !canShare;
   renderNotifyHint();
   renderInstall();
   refreshDevices();
@@ -1192,7 +1185,6 @@ $('settingsForm').addEventListener('submit', async (e) => {
     send({ t: 'rename', name });
   }
   S.settings.micId = $('setMic').value;
-  S.settings.screen = document.querySelector('input[name=screen]:checked')?.value || S.settings.screen;
   S.settings.pttKey = pendingKey.code;
   S.settings.pttLabel = pendingKey.label;
   const mode = document.querySelector('input[name=mode]:checked')?.value || 'open';
