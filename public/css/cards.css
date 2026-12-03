@@ -270,3 +270,10 @@
   .pc-lg .pc-av { width: 90px; height: 90px; font-size: 40px; }
   .pc-lg .pc-who b { font-size: 32px; }
 }
+
+/* Your own card, from your name or picture. */
+#meName, .me #meAvatar { cursor: pointer; }
+.me-card-dlg { width: min(440px, calc(100% - 24px)); padding: 0; border: 0; background: none; overflow: visible; }
+.me-card-dlg::backdrop { background: #141414b0; }
+.me-card-actions { display: flex; justify-content: center; align-items: center; gap: 18px; margin-top: 22px; }
+.me-card-actions .ghost { border: 0; background: none; color: #fff; font: 700 15px 'Readex Pro'; cursor: pointer; opacity: .85; }

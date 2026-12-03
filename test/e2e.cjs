@@ -61,7 +61,8 @@ async function waitFor(page, fn, arg, timeout = 15000) {
   check(await waitFor(a, () => window.__majlis.S.members.length === 2), 'both people show as online');
 
   // Custom status
-  await a.click('#statusBtn');
+  await a.click('#meName'); // your card opens; its button sets the status
+  await a.click('#meCardStatus');
   await a.click('#statusChips [data-status="🎮 ألعب"]');
   await a.fill('#statusInput', 'ألعب فالورانت');
   await a.click('#statusForm button[type=submit]');

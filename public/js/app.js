@@ -898,8 +898,9 @@ function renderMe() {
   $('adminBtn').hidden = !S.admin;
   $('meName').textContent = me.name;
   const st = $('statusBtn');
-  st.textContent = S.me.status || '+ حط حالتك';
-  st.classList.toggle('empty', !S.me.status);
+  // No status: no line under the name (tapping the name sets one).
+  st.textContent = S.me.status || '';
+  st.hidden = !S.me.status;
   st.title = 'غيّر حالتك';
 }
 
@@ -2033,11 +2034,24 @@ function setStatus(text) {
   send({ t: 'status', text: S.me.status });
   renderMe();
 }
-$('statusBtn').addEventListener('click', () => {
+function openStatus() {
   $('statusInput').value = S.me.status;
   $('statusDlg').showModal();
   $('statusInput').focus();
-});
+}
+$('statusBtn').addEventListener('click', openStatus);
+// Your name or picture opens your own card.
+function openMyCard() {
+  const card = S.cards.get(S.me.id);
+  if (!card) return openStatus();
+  $('meCard').innerHTML = cardHtml(card, 'lg');
+  $('meCardDlg').showModal();
+}
+$('meName').addEventListener('click', openMyCard);
+document.querySelector('.me').addEventListener('click', (e) => { if (e.target.closest('#meAvatar')) openMyCard(); });
+$('meCardClose').addEventListener('click', () => $('meCardDlg').close());
+$('meCardDlg').addEventListener('click', (e) => { if (e.target === $('meCardDlg')) $('meCardDlg').close(); });
+$('meCardStatus').addEventListener('click', () => { $('meCardDlg').close(); openStatus(); });
 $('statusChips').addEventListener('click', (e) => {
   const chip = e.target.closest('[data-status]');
   if (!chip) return;
