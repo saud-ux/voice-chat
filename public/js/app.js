@@ -889,21 +889,42 @@ function renderStage() {
   const tiles = $('tiles');
   const lobby = $('lobby');
   if (!S.room) {
-    head.innerHTML = `<h2>${icon('users')}<span>اختر غرفة</span></h2>`;
+    head.innerHTML = '';
     tiles.innerHTML = '';
     tileEls.clear();
     camEls.forEach((c) => { c.video.srcObject = null; });
     camEls.clear();
-    lobby.innerHTML = `<p class="lobby-intro">اضغط على أي غرفة عشان تدخلها وتسولف مع اللي فيها.</p>` + S.rooms
-      .map((r) => {
-        const ms = membersIn(r.id);
-        return `<button type="button" class="lobby-room" data-room="${r.id}">
-          <div class="room-top">${icon(r.icon || 'hash')}<span class="room-name">${esc(r.name)}</span>${r.locked ? icon('lock', 'room-lock') : ''}<span class="room-count">${num(ms.length)}</span></div>
-          ${ms.length ? `<div class="faces">${ms.map((m) => avatar(m, 32)).join('')}</div>` : '<div class="empty">ما فيها أحد للحين</div>'}
-          <span class="go">${r.locked ? 'مقفولة' : 'ادخل الغرفة'}</span>
-        </button>`;
-      })
-      .join('');
+    const online = S.members;
+    const inRooms = online.filter((m) => m.room).length;
+    const stack = (list, size, max) => `<span class="stack">${list.slice(0, max).map((m) => avatar(m, size)).join('')}${list.length > max ? `<span class="avatar avatar-${size} more">+${num(list.length - max)}</span>` : ''}</span>`;
+    const hour = new Date().getHours();
+    const hello = hour < 12 ? 'صباح الخير' : 'مساء الخير';
+    lobby.innerHTML = `<header class="lobby-hero">
+        <div class="hero-text">
+          <h2>${hello} يا ${esc(S.me.name)}</h2>
+          <p>${online.length > 1 ? `${num(online.length)} متصلين الحين${inRooms ? ` · ${num(inRooms)} في الغرف` : ''}` : 'محد متصل غيرك للحين'}</p>
+        </div>
+        ${online.length ? stack(online, 32, 4) : ''}
+      </header>
+      <div class="lobby-list">${S.rooms
+        .map((r) => {
+          const ms = membersIn(r.id);
+          const who = ms.length
+            ? ms.length <= 2 ? ms.map((m) => esc(m.name)).join(' و') : `${esc(ms[0].name)}، ${esc(ms[1].name)} و${num(ms.length - 2)} غيرهم`
+            : 'فاضية';
+          return `<button type="button" class="lobby-room${ms.length ? ' busy' : ''}${r.locked ? ' locked' : ''}" data-room="${r.id}">
+            <span class="lr-icon">${icon(r.icon || 'hash')}</span>
+            <span class="lr-main">
+              <b>${esc(r.name)}${r.locked ? icon('lock', 'lr-lock') : ''}</b>
+              <small>${ms.length ? '<i class="live-dot"></i>' : ''}${who}</small>
+            </span>
+            ${ms.length ? stack(ms, 28, 3) : ''}
+            <span class="lr-go">${r.locked ? 'مقفولة' : 'ادخل'}</span>
+          </button>`;
+        })
+        .join('')}
+        <button type="button" class="lobby-new" data-new-room>${icon('plus')}<span>غرفة جديدة</span></button>
+      </div>`;
     return;
   }
   lobby.innerHTML = '';
@@ -2007,6 +2028,7 @@ document.addEventListener('click', (e) => {
   if (lock) { send({ t: 'lock', room: S.room, on: lock.dataset.lock === 'on' }); return; }
   const conv = e.target.closest('[data-conv]');
   if (conv) { setConv(conv.dataset.conv); return; }
+  if (e.target.closest('[data-new-room]')) { $('newRoomBtn').click(); return; }
   if (e.target.closest('[data-dm-new]')) { renderDmPeople(); $('dmDlg').showModal(); return; }
   const dmPick = e.target.closest('[data-dm-peer]');
   if (dmPick) { $('dmDlg').close(); openDm(dmPick.dataset.dmPeer); return; }
