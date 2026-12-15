@@ -2311,6 +2311,8 @@ async function boot() {
       } else if (res.status === 403) {
         if (!S.ownerLink) { S.adminKey = null; store.set('adminKey', null); }
         if (!S.token) return showLocked('الرابط هذا ما يشتغل. استخدم الرابط اللي طلع لك آخر مرة نشرت فيها الموقع.');
+        // Don't go in quietly as whoever this device remembers: say the owner link was refused.
+        setTimeout(() => toast('رابط المشرف هذا ما يشتغل، فدخلت بالحساب المحفوظ في هذا الجهاز.', { error: true, ms: 8000 }), 1500);
       }
     } catch {}
   }
