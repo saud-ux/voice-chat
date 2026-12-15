@@ -52,6 +52,9 @@ const newToken = () => {
   const s = Array.from(b, (x) => TOKEN_ABC[x % TOKEN_ABC.length]).join('');
   return `${s.slice(0, 5)}-${s.slice(5)}`;
 };
+// The group link (…/شلة/<code>): one link for everyone, each picks their own name and goes in.
+const newGroupCode = () => `${newToken()}-${newToken().slice(0, 5)}`;
+const cleanGroupCode = (s) => (/^[a-z0-9]{5}(-[a-z0-9]{5}){2}$/.test(String(s ?? '')) ? String(s) : null);
 const cleanToken = (s) => (/^[a-z0-9]{5}-[a-z0-9]{5}$/.test(String(s ?? '')) ? String(s) : null);
 const cleanText = (s, n) => cut(strip(s), n).trim();
 const cleanColor = (s) => (/^#[0-9a-f]{6}$/i.test(String(s ?? '')) ? String(s).toLowerCase() : '');
@@ -135,6 +138,7 @@ export class Majlis extends DurableObject {
     const url = new URL(request.url);
     if (url.pathname === '/api/img' && request.method === 'POST') return this.uploadImage(request, url);
     if (url.pathname === '/api/owner' && request.method === 'POST') return this.ownerLogin(request);
+    if (url.pathname === '/api/group' && request.method === 'POST') return this.groupPeople(request);
     if (url.pathname === '/api/check') return json({ ok: Boolean(await this.accountByToken(request.headers.get('x-majlis-token'))) });
     const img = url.pathname.match(/^\/api\/img\/([0-9a-f-]{36})$/);
     if (img) return this.serveImage(img[1], request);
@@ -263,6 +267,7 @@ export class Majlis extends DurableObject {
     const accs = await this.accounts();
     const people = (await this.store.get('people')) || {};
     return {
+      group: (await this.store.get('group')) || null,
       accounts: Object.values(accs).map((a) => ({ ...publicCard(a), token: a.token, seen: a.seen || null, created: a.created })),
       legacy: Object.entries(people).filter(([id]) => !accs[id]).map(([id, p]) => ({ id, name: p.name })),
     };
@@ -303,6 +308,21 @@ export class Majlis extends DurableObject {
       await this.store.put('accounts', accs);
     }
     return json({ token: owner.token });
+  }
+
+  // The group link: everyone's name and picture, and the link each one goes in with.
+  // Saud's own account is never on it.
+  async groupPeople(request) {
+    let body;
+    try { body = await request.json(); } catch { return json({ error: 'bad' }, 400); }
+    const code = cleanGroupCode(body?.code);
+    const group = await this.store.get('group');
+    if (!code || !group || !(await sameSecret(code, group))) return json({ error: 'bad_link' }, 403);
+    const people = Object.values(await this.accounts())
+      .filter((a) => !a.owner && a.token)
+      .map((a) => ({ id: a.id, name: a.name, nick: a.nick || '', emoji: a.emoji || '', color: a.color || '', photo: a.photo || null, token: a.token }))
+      .sort((x, y) => x.name.localeCompare(y.name, 'ar'));
+    return json({ people });
   }
 
   async closeSocketsOf(uid) {
@@ -354,6 +374,15 @@ export class Majlis extends DurableObject {
       this.broadcastMembers();
       await this.broadcastCards();
       return reply({ t: 'acct-saved', id, fresh });
+    }
+    if (m.op === 'group-new') {
+      // A new group link; the old one (if any) stops working.
+      await this.store.put('group', newGroupCode());
+      return this.sendAdmins();
+    }
+    if (m.op === 'group-off') {
+      await this.store.delete('group');
+      return this.sendAdmins();
     }
     const id = cleanId(m.id);
     const acc = id && accs[id];

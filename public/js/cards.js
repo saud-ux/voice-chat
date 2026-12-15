@@ -195,6 +195,7 @@ export class CardEditor {
     Object.assign(this, { send, upload, toast, ask });
     this.accounts = [];
     this.legacy = [];
+    this.group = null; // the group link's code, or null when there is none
     this.sel = null; // account id, or null for a new one
     this.draft = blank();
     this.from = null;
@@ -202,9 +203,10 @@ export class CardEditor {
     this.bind();
   }
 
-  setData({ accounts, legacy }) {
+  setData({ accounts, legacy, group }) {
     this.accounts = accounts || [];
     this.legacy = legacy || [];
+    this.group = group || null;
     if (this.sel && !this.accounts.find((a) => a.id === this.sel)) this.select(null);
     if ($('adminDlg').open) this.render();
   }
@@ -311,6 +313,16 @@ export class CardEditor {
     $('addStat').hidden = d.stats.length >= 5;
 
     $('admPreview').innerHTML = cardHtml({ ...d, name: d.name || 'الاسم', owner: acc?.owner }, 'lg');
+    // The group link: one link for everyone.
+    $('admGroupOn').hidden = !this.group;
+    $('admGroupMake').hidden = Boolean(this.group);
+    if (this.group) {
+      const url = `${location.origin}/شلة/${this.group}`;
+      $('admGroupUrl').textContent = `${location.host}/\u2068شلة\u2069/${this.group}`;
+      $('admGroupUrl').dataset.url = url;
+      $('admGroupWa').href = `https://wa.me/?text=${encodeURIComponent(`ادخلوا DISAUD من هنا، وكل واحد يختار اسمه 👇\n${url}`)}`;
+    }
+
     $('admLink').hidden = !acc;
     if (acc) {
       const url = `${location.origin}/دخول/${acc.token}`;
@@ -463,6 +475,18 @@ export class CardEditor {
     };
     $('admCopy').onclick = async () => {
       try { await navigator.clipboard.writeText($('admLinkUrl').dataset.url); this.toast('انتسخ الرابط ✓'); } catch { this.toast('ما قدرت أنسخ. انسخه بيدك.', { error: true }); }
+    };
+    $('admGroupCopy').onclick = async () => {
+      try { await navigator.clipboard.writeText($('admGroupUrl').dataset.url); this.toast('انتسخ رابط الشلة ✓'); } catch { this.toast('ما قدرت أنسخ. انسخه بيدك.', { error: true }); }
+    };
+    $('admGroupMake').onclick = () => this.send({ t: 'acct', op: 'group-new' });
+    $('admGroupNew').onclick = () => {
+      if (!this.ask('تسوي رابط شلة جديد؟ القديم يوقف (اللي دخلوا قبل يبقون داخلين).')) return;
+      this.send({ t: 'acct', op: 'group-new' });
+    };
+    $('admGroupOff').onclick = () => {
+      if (!this.ask('توقف رابط الشلة؟ اللي دخلوا قبل يبقون داخلين، بس محد يقدر يدخل منه بعدها.')) return;
+      this.send({ t: 'acct', op: 'group-off' });
     };
     $('admRelink').onclick = () => {
       const acc = this.accounts.find((a) => a.id === this.sel);

@@ -116,8 +116,11 @@ Object.defineProperty(S, 'chat', {
   try { path = decodeURIComponent(path); } catch {}
   const m = path.match(/^\/(?:in|دخول)\/([a-z0-9]{5}-[a-z0-9]{5})\/?$/);
   const owner = path.match(/^\/(?:in|دخول)\/([a-z0-9]{5}(?:-[a-z0-9]{5}){3})\/?$/);
+  // The group link (…/شلة/<code>): stays in the address bar until they pick their name.
+  const group = path.match(/^\/(?:all|شلة)\/([a-z0-9]{5}(?:-[a-z0-9]{5}){2})\/?$/);
   if (m) store.set('token', m[1]);
   if (owner) S.ownerLink = owner[1];
+  if (group) S.groupCode = group[1];
   if (m || owner) history.replaceState(null, '', `/${location.search}${location.hash}`);
   S.token = store.get('token', null);
 }
@@ -2224,6 +2227,7 @@ function start() {
 function showLocked(text) {
   $('app').hidden = true;
   $('reveal').hidden = true;
+  $('group').hidden = true;
   if (text) $('lockedText').textContent = text;
   $('login').hidden = false;
 }
@@ -2236,7 +2240,62 @@ const editor = new CardEditor({
 });
 $('adminBtn').addEventListener('click', () => editor.open());
 
+// The group link: everyone's names; tapping yours (and saying yes) goes in with your own link.
+async function showGroup() {
+  let people;
+  try {
+    const res = await fetch('/api/group', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code: S.groupCode }),
+    });
+    if (res.ok) people = (await res.json()).people || [];
+    else if (res.status !== 403) throw new Error(String(res.status));
+  } catch {
+    return showLocked('ما قدرت أفتح رابط الشلة. تأكد من النت وجرّب مرة ثانية.');
+  }
+  if (!people) {
+    if (S.token) return leaveGroup();
+    return showLocked('رابط الشلة هذا ما عاد يشتغل. اطلب الرابط الجديد من سعود.');
+  }
+  const list = $('groupList');
+  const pickList = () => {
+    $('groupAsk').hidden = true;
+    list.hidden = false;
+    $('groupText').textContent = people.length ? 'مين أنت؟ اضغط على اسمك.' : 'ما فيه أحد في الشلة للحين.';
+  };
+  list.innerHTML = people.map((p, i) => `<button type="button" class="gp" data-gp="${i}">
+    ${faceHtml(p, 'gp-av')}<span class="gp-who"><b>${esc(p.name)}</b>${p.nick ? `<small>${esc(p.nick)}</small>` : ''}</span>
+    ${p.token === S.token ? '<em>أنت</em>' : ''}</button>`).join('');
+  list.onclick = (e) => {
+    const p = people[e.target.closest('[data-gp]')?.dataset.gp];
+    if (!p) return;
+    list.hidden = true;
+    $('groupAsk').hidden = false;
+    $('groupAskFace').innerHTML = faceHtml(p, 'gp-av gp-av-lg');
+    $('groupText').textContent = `أنت ${p.name}؟`;
+    $('groupYes').focus();
+    $('groupYes').onclick = () => {
+      S.token = p.token;
+      store.set('token', S.token);
+      leaveGroup();
+    };
+  };
+  $('groupNo').onclick = pickList;
+  pickList();
+  $('login').hidden = true;
+  $('group').hidden = false;
+}
+
+function leaveGroup() {
+  S.groupCode = null;
+  $('group').hidden = true;
+  history.replaceState(null, '', `/${location.search}${location.hash}`);
+  start();
+}
+
 async function boot() {
+  if (S.groupCode) return showGroup();
   // The owner's key (…/#admin=<key>) becomes Saud's own account on this device.
   // The owner's private link (printed when deploying) does the same.
   if (S.ownerLink || (!S.token && S.adminKey)) {

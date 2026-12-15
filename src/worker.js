@@ -48,6 +48,12 @@ export default {
       return majlis().fetch(request);
     }
 
+    // The group link: everyone's names, for whoever has that link.
+    if (path === '/api/group' && request.method === 'POST') {
+      if (Number(request.headers.get('content-length') || 0) > 2000) return json({ error: 'too_large' }, 413);
+      return majlis().fetch(request);
+    }
+
     // Public half of the key that signs notifications.
     if (path === '/api/push/key') {
       let key = null;
@@ -76,8 +82,9 @@ export default {
     if (path.startsWith('/api/')) return json({ error: 'not_found' }, 404);
 
     // Private links: …/دخول/<token> (or …/in/<token>) open the site, which keeps the token on the device.
+    // The group link …/شلة/<code> (or …/all/<code>) opens the same page, which shows everyone's names.
     const decodedPath = (() => { try { return decodeURIComponent(path); } catch { return path; } })();
-    if (/^\/(in|دخول)\/[a-z0-9-]{1,40}\/?$/.test(decodedPath) && (request.method === 'GET' || request.method === 'HEAD')) {
+    if (/^\/(in|دخول|all|شلة)\/[a-z0-9-]{1,40}\/?$/.test(decodedPath) && (request.method === 'GET' || request.method === 'HEAD')) {
       const res = serveStatic(new Request(new URL('/', url), { method: request.method, headers: request.headers }));
       const out = new Response(res.body, res);
       out.headers.set('referrer-policy', 'no-referrer');

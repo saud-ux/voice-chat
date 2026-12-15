@@ -94,6 +94,20 @@
   </div>
 </div>
 
+<!-- The group link: everyone picks their own name -->
+<div id="group" class="locked group" hidden>
+  <div class="locked-card group-card">
+    <img class="locked-logo" src="/icons/logo-128.png" alt="" width="96" height="96">
+    <h1>DISAUD</h1>
+    <p id="groupText"></p>
+    <div id="groupList" class="gp-list"></div>
+    <div id="groupAsk" class="gp-ask" hidden>
+      <div id="groupAskFace"></div>
+      <div class="gp-btns"><button type="button" id="groupYes" class="stk-btn">إيه، دخلني</button><button type="button" id="groupNo" class="gp-no">لا، رجوع</button></div>
+    </div>
+  </div>
+</div>
+
 <!-- First time in: the card Saud made for you -->
 <div id="reveal" class="reveal" hidden>
   <div class="confetti" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
@@ -291,6 +305,15 @@
       <p class="adm-sl" id="admCount"></p>
       <div id="admRows"></div>
       <button type="button" class="adm-add" id="admAdd">+ أضف واحد</button>
+      <div class="adm-link adm-group">
+        <small>🔗 رابط الشلة: رابط واحد للكل، كل واحد يفتحه ويختار اسمه ويدخل بحسابه</small>
+        <div id="admGroupOn" hidden>
+          <div class="lk"><code id="admGroupUrl" dir="ltr"></code><button type="button" id="admGroupCopy">انسخ</button></div>
+          <div class="la"><a id="admGroupWa" target="_blank" rel="noopener">📲 واتساب</a><button type="button" id="admGroupNew">↻ رابط جديد</button></div>
+          <button type="button" id="admGroupOff" class="adm-group-off">وقّف رابط الشلة</button>
+        </div>
+        <button type="button" id="admGroupMake" class="stk-btn">سوّ رابط الشلة</button>
+      </div>
     </aside>
     <main class="adm-ed" id="admEd">
       <div class="adm-mh"><h3 id="admTitle"></h3><span id="admSaved" class="adm-saved"></span></div>

@@ -64,6 +64,11 @@ and the voice server proxy refuses them too.
 - Each account has a private link `https://<site>/دخول/<token>` (`/in/<token>` works too): copy it or send it on WhatsApp.
   The device remembers it, so they open the plain site after that. "رابط جديد" makes a new link: the old one stops
   working and devices that came in with it are sent out.
+- **رابط الشلة** (group link, in the card list): one link for everyone, `https://<site>/شلة/<code>` (`/all/<code>` works too).
+  Whoever opens it sees the friends' names and pictures, taps their own name, says "إيه، دخلني" and is in with their own
+  account (the device keeps it, like a private link). Saud's account is never on it. "رابط جديد" replaces it (the old one stops
+  working) and "وقّف" turns it off; people already in stay in. Anyone holding the group link can go in as any friend, so share it
+  only in the group.
 - The first time a friend opens their link they see their card (the surprise), then go in. Saud's list shows who has.
 - Names and cards change only from Saud's editor; everyone can still set their own status.
 - When adding someone, Saud can pick from people who used the site before accounts existed, so their private
@@ -138,6 +143,7 @@ node test/features.e2e.cjs http://127.0.0.1:8787 --fake-sfu  # owner powers, pri
                                                             # temporary rooms, YouTube together
 node test/media.e2e.cjs http://127.0.0.1:8787 --fake-sfu     # voice messages, editing, YouTube queue, cameras
 node test/accounts.e2e.cjs http://127.0.0.1:8787              # locked site, card editor, private links
+node test/group.e2e.cjs http://127.0.0.1:8787                 # the group link
 node test/push.test.mjs                              # notification encryption vs. the RFC 8291 example
 ```
 
