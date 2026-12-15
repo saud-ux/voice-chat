@@ -142,8 +142,9 @@
 }
 .group-in { width: min(480px, 100%); margin: 0 auto; padding: 30px 14px 48px; text-align: center; }
 .group-logo { display: block; width: 72px; height: 72px; margin: 0 auto; border-radius: 20px; box-shadow: 0 10px 30px #5865f266; animation: gp-float 4s ease-in-out infinite; }
-.group h1 { font: 400 36px 'Lalezar', sans-serif; margin: 12px 0 0; letter-spacing: .5px; }
-.group p { margin: 2px 0 20px; font-weight: 600; opacity: .8; }
+.group h1 { font: 400 36px 'Lalezar', sans-serif; margin: 12px 0 20px; letter-spacing: .5px; }
+#groupText:empty { display: none; }
+.group p { margin: -12px 0 20px; font-weight: 600; opacity: .8; }
 .gp-list { display: grid; gap: 12px; }
 .gp {
   position: relative; isolation: isolate; display: flex; align-items: center; gap: 14px; width: 100%; min-height: 92px; padding: 12px 16px; overflow: hidden;

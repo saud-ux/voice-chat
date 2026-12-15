@@ -2336,7 +2336,7 @@ async function showGroup() {
     $('groupAsk').hidden = true;
     list.hidden = false;
     $('group').classList.remove('asking');
-    $('groupText').textContent = people.length ? 'اضغط على اسمك وتدخل بحسابك' : 'ما فيه أحد في الشلة للحين.';
+    $('groupText').textContent = people.length ? '' : 'ما فيه أحد في الشلة للحين.';
   };
   // One strip per person: their banner behind their picture, name (in their card's font and colours) and famous line.
   const nameStyle = (p) => {
