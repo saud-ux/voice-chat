@@ -201,7 +201,7 @@ async function waitFor(page, fn, arg, timeout = 15000) {
   check(await waitFor(b, () => window.__majlis.S.pulled.size === 0), 'B dropped A tracks after A left');
   await b.click('#leaveBtn');
   check(await waitFor(b, () => !window.__majlis.S.room), 'B left');
-  check(await waitFor(a, () => document.querySelector('.idle')?.textContent.includes('خالد')), 'A sees B online without a room');
+  check(await waitFor(a, () => [...document.querySelectorAll('.people .pp.on')].some((e) => e.textContent.includes('خالد') && !e.textContent.includes('في '))), 'A sees B online without a room');
 
   // Notifications: A (in a room) and B (not in a room) subscribe; when someone new joins, only B is pinged.
   const { makeSubscription, receive } = await import('./push-receiver.mjs');

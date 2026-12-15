@@ -59,6 +59,9 @@ const cleanToken = (s) => (/^[a-z0-9]{5}-[a-z0-9]{5}$/.test(String(s ?? '')) ? S
 const cleanText = (s, n) => cut(strip(s), n).trim();
 const cleanColor = (s) => (/^#[0-9a-f]{6}$/i.test(String(s ?? '')) ? String(s).toLowerCase() : '');
 // Frame styles a card can pick for the photo ring and the card outline.
+// Fonts the name on a card can use (how each looks is in public/css/cards.css, .nf-*).
+const EFFECTS = ['glow', 'stars', 'hearts', 'snow', 'embers', 'sakura', 'confetti', 'bubbles', 'money', 'zap', 'autumn', 'wave'];
+const NAME_FONTS = ['lalezar', 'pixel', 'silk', 'arcade', 'gothic', 'fraktur', 'pirate', 'rakkas', 'marhey', 'ruqaa'];
 const FRAMES = { photo: ['classic', 'gold', 'color', 'none'], card: ['classic', 'gold', 'color', 'none'] };
 // Backgrounds for the lower part of the card (the list and how each looks are in public/js/cards.js).
 const BODY_BGS = ['white', 'cream', 'tint', 'tintdots', 'tintgrad', 'stripes', 'grid', 'lines', 'checker', 'pink', 'mint', 'sky', 'lemon', 'lavender', 'peach',
@@ -78,6 +81,12 @@ function cleanCard(m) {
     quote: cleanText(m.quote, 80),
     emoji: cleanText(m.emoji, 4),
     color: cleanColor(m.color),
+    nameColor: cleanColor(m.nameColor),
+    nameColor2: cleanColor(m.nameColor2),
+    nameFont: NAME_FONTS.includes(m.nameFont) ? m.nameFont : 'lalezar',
+    textColor: cleanColor(m.textColor),
+    effect: EFFECTS.includes(m.effect) ? m.effect : '',
+    frameW: m.frameW == null ? 7 : Math.max(0, Math.min(12, Math.round(Number(m.frameW)) || 0)),
     games: (Array.isArray(m.games) ? m.games : []).map((g) => cleanText(g, 24)).filter(Boolean).slice(0, 6),
     stats: (Array.isArray(m.stats) ? m.stats : [])
       .map((x) => [cleanText(x?.[0], 16), Math.max(0, Math.min(100, Math.round(Number(x?.[1]) || 0)))])
@@ -87,9 +96,9 @@ function cleanCard(m) {
 // What everyone may see of an account (never the token).
 const publicCard = (acc) => ({
   id: acc.id, name: acc.name, tag: typeof acc.tag === 'string' ? acc.tag : null, photoFrame: acc.photoFrame || 'classic', cardFrame: acc.cardFrame || 'classic', nick: acc.nick || '', role: acc.role || '', quote: acc.quote || '', emoji: acc.emoji || '',
-  color: acc.color || '', games: acc.games || [], stats: acc.stats || [], photo: acc.photo || null, banner: acc.banner || null,
+  color: acc.color || '', nameColor: acc.nameColor || '', nameColor2: acc.nameColor2 || '', nameFont: acc.nameFont || 'lalezar', textColor: acc.textColor || '', effect: acc.effect || '', frameW: acc.frameW ?? 7, games: acc.games || [], stats: acc.stats || [], photo: acc.photo || null, banner: acc.banner || null,
   bodyBg: acc.bodyBg || 'white', bodyImg: acc.bodyImg || null, bodyFade: acc.bodyFade ?? 40,
-  owner: Boolean(acc.owner),
+  owner: Boolean(acc.owner), joined: Boolean(acc.seen),
 });
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -426,8 +435,8 @@ export class Majlis extends DurableObject {
   // Rooms: fixed + temporary, with locks
   // ---------------------------------------------------------------------------
   async rooms() {
-    const [temp, locks] = await Promise.all([this.store.get('temprooms'), this.store.get('locks')]);
-    return [...ROOMS, ...(temp || []).map(({ id, name, icon, owner }) => ({ id, name, icon, temp: true, owner }))]
+    const [temp, locks, hidden] = await Promise.all([this.store.get('temprooms'), this.store.get('locks'), this.store.get('hiddenrooms')]);
+    return [...ROOMS.filter((r) => !hidden?.includes(r.id)), ...(temp || []).map(({ id, name, icon, owner, perm }) => (perm ? { id, name, icon } : { id, name, icon, temp: true, owner }))]
       .map((r) => (locks?.[r.id] ? { ...r, locked: true, lockedBy: locks[r.id].by } : r));
   }
 
@@ -455,6 +464,7 @@ export class Majlis extends DurableObject {
       const now = Date.now();
       let changed = false;
       for (const r of temp) {
+        if (r.perm) continue;
         if (occupied.has(r.id)) { if (r.emptySince) { delete r.emptySince; changed = true; } }
         else if (!r.emptySince) { r.emptySince = now; changed = true; }
       }
@@ -564,6 +574,7 @@ export class Majlis extends DurableObject {
       }
       case 'admin': await this.adminAction(a, m); break;
       case 'room-new': await this.newRoom(ws, a, m); break;
+      case 'room-del': await this.deleteRoom(a, m); break;
       case 'lock': await this.lock(a, m); break;
       case 'watch': await this.watch(a, m); break;
     }
@@ -608,16 +619,48 @@ export class Majlis extends DurableObject {
     const name = cleanName(m.name);
     if (!name) return;
     const temp = (await this.store.get('temprooms')) || [];
-    if (temp.length >= MAX_TEMP_ROOMS) {
+    // the owner's rooms stay until the owner deletes them; everyone else's are temporary
+    if (!a.admin && temp.filter((r) => !r.perm).length >= MAX_TEMP_ROOMS) {
       this.send(ws, { t: 'notice', code: 'too_many_rooms' });
       return;
     }
-    const room = { id: `t-${crypto.randomUUID().slice(0, 8)}`, name, icon: 'hash', owner: a.id, emptySince: Date.now() + NEW_ROOM_HEADSTART };
+    if (temp.length >= 30) return;
+    const room = a.admin
+      ? { id: `p-${crypto.randomUUID().slice(0, 8)}`, name, icon: 'hash', owner: a.id, perm: true }
+      : { id: `t-${crypto.randomUUID().slice(0, 8)}`, name, icon: 'hash', owner: a.id, emptySince: Date.now() + NEW_ROOM_HEADSTART };
     temp.push(room);
     await this.store.put('temprooms', temp);
     await this.broadcastRooms();
     this.send(ws, { t: 'room-created', room: room.id });
-    await this.ensureAlarm(room.emptySince + this.graceMs);
+    if (!room.perm) await this.ensureAlarm(room.emptySince + this.graceMs);
+  }
+
+  // Only the site owner deletes rooms, the fixed ones included. Whoever is inside is sent out.
+  async deleteRoom(a, m) {
+    if (!a.admin || typeof m.room !== 'string') return;
+    const id = m.room;
+    if (!(await this.rooms()).some((r) => r.id === id)) return;
+    if (ROOMS.some((r) => r.id === id)) {
+      const hidden = (await this.store.get('hiddenrooms')) || [];
+      hidden.push(id);
+      await this.store.put('hiddenrooms', hidden);
+    } else {
+      const temp = (await this.store.get('temprooms')) || [];
+      await this.store.put('temprooms', temp.filter((r) => r.id !== id));
+    }
+    for (const ws of this.ctx.getWebSockets()) {
+      const x = ws.deserializeAttachment();
+      if (!x || x.gone || x.room !== id) continue;
+      Object.assign(x, { room: null, sessionId: null, mic: null, screen: null, cam: null });
+      ws.serializeAttachment(x);
+      this.send(ws, { t: 'join-denied', room: id, reason: 'gone' });
+    }
+    const list = (await this.store.get(`chat:${id}`)) || [];
+    for (const msg of list) for (const f of filesOf(msg)) await this.deleteImage(f);
+    await this.store.delete([`chat:${id}`, `watch:${id}`]);
+    this.broadcastMembers();
+    await this.broadcastRooms();
+    await this.tidyRooms();
   }
 
   async lock(a, m) {

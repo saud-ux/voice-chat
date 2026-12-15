@@ -5,17 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#313338">
 <title>DISAUD</title>
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.svg?v=disaud" type="image/svg+xml">
+<link rel="icon" href="/icons/icon-192.png?v=disaud" sizes="192x192" type="image/png">
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=disaud">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="DISAUD">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
-<meta name="description" content="غرف صوتية للشلة: سوالف ولعب ومشاركة شاشة">
+<meta name="description" content="رومات صوتية للشلة: سوالف ولعب ومشاركة شاشة">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lalezar&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Readex+Pro:wght@400;500;600;700&family=Tajawal:wght@400;500;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lalezar&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Readex+Pro:wght@400;500;600;700&family=Tajawal:wght@400;500;700;800&family=Pixelify+Sans:wght@600&family=Silkscreen&family=Press+Start+2P&family=Grenze+Gotisch:wght@700&family=UnifrakturCook:wght@700&family=Pirata+One&family=Rakkas&family=Marhey:wght@600&family=Aref+Ruqaa:wght@700&display=swap">
 <script>try { const t = JSON.parse(localStorage.getItem('majlis:theme') || 'null'); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
 <link rel="stylesheet" href="/css/app.css">
 <link rel="stylesheet" href="/css/cards.css">
@@ -117,16 +118,16 @@
 
 <div id="app" class="app" hidden data-tab="call">
   <!-- Rooms sidebar -->
-  <aside class="panel side" aria-label="الغرف">
+  <aside class="panel side" aria-label="الرومات">
     <div class="brand">
       <img class="logo logo-img" src="/icons/logo-128.png" alt="" width="40" height="40">
       <h1>DISAUD</h1>
       <span id="netDot" class="net-dot" title="الاتصال"></span>
       <button type="button" id="adminBtn" class="icon-btn admin-btn" hidden aria-label="بطاقات الشلة" title="بطاقات الشلة"><svg><use href="#i-crown"/></svg></button>
     </div>
-    <div class="section-label">الغرف الصوتية</div>
+    <div class="section-label">الرومات</div>
     <nav id="rooms" class="rooms"></nav>
-    <button type="button" id="newRoomBtn" class="new-room"><svg><use href="#i-plus"/></svg><span>غرفة جديدة</span></button>
+    <button type="button" id="newRoomBtn" class="new-room"><svg><use href="#i-plus"/></svg><span>روم جديد</span></button>
     <div class="me">
       <div id="meAvatar" class="avatar avatar-40"></div>
       <div class="me-info">
@@ -159,8 +160,8 @@
   </main>
 
   <!-- Room chat -->
-  <aside class="panel chat" aria-label="دردشة الغرفة">
-    <h2 class="chat-head"><svg><use href="#i-chat"/></svg><span id="chatTitle">دردشة الغرفة</span></h2>
+  <aside class="panel chat" aria-label="سوالف">
+    <h2 class="chat-head"><svg><use href="#i-chat"/></svg><span id="chatTitle">سوالف</span></h2>
     <div class="convs" id="convs" aria-label="المحادثات"></div>
     <div id="msgs" class="msgs" aria-live="polite"></div>
     <div id="typing" class="typing" aria-live="polite"></div>
@@ -191,17 +192,19 @@
 
   <!-- Phone tabs -->
   <nav class="tabs" aria-label="الأقسام">
-    <button type="button" data-tab="rooms"><svg><use href="#i-users"/></svg><span>الغرف</span></button>
+    <button type="button" data-tab="rooms"><svg><use href="#i-users"/></svg><span>الرومات</span></button>
     <button type="button" data-tab="call"><svg><use href="#i-head"/></svg><span>المكالمة</span></button>
-    <button type="button" data-tab="chat"><svg><use href="#i-chat"/></svg><span>الدردشة</span><i id="unread" class="badge" hidden></i></button>
+    <button type="button" data-tab="chat"><svg><use href="#i-chat"/></svg><span>سوالف</span><i id="unread" class="badge" hidden></i></button>
   </nav>
 </div>
 
 <!-- Per-person volume -->
+<div id="popShade" class="pop-shade" hidden></div>
 <div id="popover" class="popover panel" hidden role="dialog" aria-label="الشخص">
   <div id="popCard"></div>
   <div class="pop-head" id="popHead"><div id="popAvatar" class="avatar avatar-32"></div><div class="who"><b id="popName"></b><small id="popStatus"></small></div></div>
   <button type="button" id="popDm" class="btn btn-wide pop-dm"><svg><use href="#i-mail"/></svg><span>رسالة خاصة</span></button>
+  <button type="button" id="popAdminBtn" class="btn pop-admin-btn" aria-expanded="false" aria-controls="popAdmin" title="صلاحياتك" aria-label="صلاحياتك"><svg><use href="#i-crown"/></svg></button>
   <div id="popVolBox">
     <label for="popVol" class="label">مستوى صوته <span id="popVolVal"></span></label>
     <input id="popVol" type="range" min="0" max="200" step="5">
@@ -210,7 +213,7 @@
   <div id="popAdmin" class="pop-admin" hidden>
     <div class="label"><svg><use href="#i-crown"/></svg> صلاحياتك</div>
     <button type="button" id="popFmute" class="btn btn-wide"></button>
-    <button type="button" id="popKick" class="btn btn-wide btn-danger-soft">طلّعه من الغرفة</button>
+    <button type="button" id="popKick" class="btn btn-wide btn-danger-soft">طلّعه من الروم</button>
     <label for="popMove" class="label">انقله إلى</label>
     <select id="popMove" class="input"></select>
   </div>
@@ -236,6 +239,9 @@
     <label for="setKey" class="label">زر "اضغط وتكلم"</label>
     <button type="button" id="setKey" class="btn btn-wide"></button>
 
+    <label for="setMuteKey" class="label">زر كتم المايك (Toggle Mute): ضغطة تكتم وضغطة تفتح</label>
+    <div class="key-row"><button type="button" id="setMuteKey" class="btn btn-wide"></button><button type="button" id="setMuteKeyDel" class="btn" hidden>شيل</button></div>
+
     <label class="check"><input type="checkbox" id="setFilter"><span>فلتر الصوت: يشيل الإزعاج والصدى (بدونه يوصل صوتك مثل ما هو)</span></label>
     <label class="check"><input type="checkbox" id="setSounds"><span>أصوات الموقع (دخول، طلعة، كتم، رسايل)</span></label>
 
@@ -248,13 +254,13 @@
 <dialog id="roomDlg" class="panel dialog">
   <form method="dialog" id="roomForm">
     <div class="dialog-head">
-      <h2>غرفة جديدة</h2>
+      <h2>روم جديد</h2>
       <button type="button" class="icon-btn" data-close aria-label="إغلاق"><svg><use href="#i-x"/></svg></button>
     </div>
-    <p class="hint">غرفة مؤقتة تنحذف لحالها بعد ما تفضى بدقيقة.</p>
-    <label for="roomName" class="label">اسم الغرفة</label>
-    <input id="roomName" class="input" maxlength="24" autocomplete="off" required placeholder="مثلاً: بطولة فيفا">
-    <button type="submit" class="btn btn-accent btn-wide">سوّ الغرفة وادخلها</button>
+    <p class="hint" id="newRoomHint">روم مؤقت ينحذف لحاله بعد ما يفضى بدقيقة.</p>
+    <label for="roomName" class="label">اسم الروم</label>
+    <input id="roomName" class="input" maxlength="24" autocomplete="off" required>
+    <button type="submit" class="btn btn-accent btn-wide">سوّ الروم وادخله</button>
   </form>
 </dialog>
 
@@ -275,7 +281,7 @@
       <h2>شاهدوا يوتيوب مع بعض</h2>
       <button type="button" class="icon-btn" data-close aria-label="إغلاق"><svg><use href="#i-x"/></svg></button>
     </div>
-    <p class="hint">الصق رابط الفيديو، ويشتغل عند كل اللي بالغرفة بنفس اللحظة. أي أحد يقدر يوقفه أو يقدّمه. إذا فيه فيديو شغال ينضاف للقائمة ويشتغل بعده.</p>
+    <p class="hint">الصق رابط الفيديو، ويشتغل عند كل اللي بالروم بنفس اللحظة. أي أحد يقدر يوقفه أو يقدّمه. إذا فيه فيديو شغال ينضاف للقائمة ويشتغل بعده.</p>
     <label for="watchUrl" class="label">رابط يوتيوب</label>
     <input id="watchUrl" class="input" autocomplete="off" required placeholder="https://youtu.be/…" dir="ltr">
     <button type="submit" class="btn btn-accent btn-wide" id="watchSubmit">شغّله للكل</button>
@@ -332,11 +338,17 @@
         <label class="full">جملته المشهورة<input id="fQuote" maxlength="80" placeholder="مثلاً: «دقيقة وجاي»"></label>
         <label>ستيكر (إذا ما فيه صورة)<input id="fEmoji" maxlength="4" placeholder="🐢"></label>
         <label>لونه<input id="fColor" type="color" value="#2563eb"></label>
+        <label>لون الاسم<span class="adm-clr"><input id="fNameColor" type="color" value="#ffffff"><button type="button" id="fNameColorReset" class="adm-more">↺ الأصلي</button></span></label>
+        <label>خط الاسم<select id="fNameFont"></select></label>
+        <label>لون ثاني للاسم (يصير متدرّج)<span class="adm-clr"><input id="fNameColor2" type="color" value="#ff4f8b"><button type="button" id="fNameColor2Reset" class="adm-more">↺ بدون</button></span></label>
+        <label>لون الكلام تحت<span class="adm-clr"><input id="fTextColor" type="color" value="#141414"><button type="button" id="fTextColorReset" class="adm-more">↺ الأصلي</button></span></label>
+        <label class="full">سماكة إطار الصورة<span class="up-fade adm-fw"><input type="range" id="fFrameW" min="0" max="12" step="1"><b id="fFrameWVal"></b></span></label>
+        <label class="full">تأثير البطاقة (يطلع لما أحد يفتحها)<span class="adm-clr"><select id="fEffect"></select><button type="button" id="fEffectPlay" class="adm-more">▶ جرّب</button></span></label>
         <label>إطار الصورة<select id="fPhotoFrame"><option value="classic">عادي (أبيض وأسود)</option><option value="gold">ذهبي</option><option value="color">بلون البطاقة</option><option value="none">بدون إطار</option></select></label>
         <label>إطار البطاقة<select id="fCardFrame"><option value="classic">عادي (أبيض وأسود)</option><option value="gold">ذهبي</option><option value="color">بلون البطاقة</option><option value="none">بدون إطار</option></select></label>
         <div class="full"><span class="adm-lbl">خلفية البطاقة تحت</span><div id="fBg" class="adm-bgs"></div></div>
         <label class="full">ألعابه<div class="adm-tags" id="fGames"></div></label>
-        <div class="full"><span class="adm-lbl">الإحصائيات (تكتب أي شي)</span><div id="fStats" class="adm-stats"></div><button type="button" id="addStat" class="adm-more">+ إحصائية</button></div>
+        <div class="full"><span class="adm-lbl">صفاته: ستيكرات تطلع في بطاقته (حط إيموجي وكلمة)</span><div id="fStats" class="adm-stats"></div><button type="button" id="addStat" class="adm-more">+ صفة</button></div>
         <div class="full adm-actions"><button type="button" id="admSave" class="stk-btn">حفظ</button><button type="button" id="admDelete" class="adm-del">احذفه</button></div>
       </div>
     </main>

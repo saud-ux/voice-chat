@@ -1,5 +1,6 @@
 // Personality cards: how a card looks, the first-time reveal, Saud's card editor, and fitting a picture.
 
+import { EFFECTS, playFx } from './card-fx.js';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const num = (n) => Number(n).toLocaleString('ar-SA');
@@ -47,15 +48,32 @@ export const BODY_BGS = [
 ];
 const bgOf = (id) => BODY_BGS.find((b) => b[0] === id) || BODY_BGS[0];
 
+// A person's traits are stickers ("😴 نوّام"). The second slot of each entry picks the sticker colour.
+export const STICKER_COLORS = ['#c7d2fe', '#fecdd3', '#fef08a', '#bbf7d0', '#fed7aa', '#e9d5ff'];
+// Older cards kept a 0-100 bar value there; those just take the colours in turn.
+const stickerColor = (v, i) => STICKER_COLORS[Number.isInteger(v) && v >= 0 && v < STICKER_COLORS.length ? v : i % STICKER_COLORS.length];
+
+// Fonts for the name. Latin-only fonts fall back to Lalezar for Arabic letters.
+export const NAME_FONTS = [
+  ['lalezar', 'عادي', 'Lalezar'], ['pixel', 'بكسل (إنجليزي)', 'Pixelify Sans'], ['silk', 'بكسل صغير (إنجليزي)', 'Silkscreen'],
+  ['arcade', 'أتاري (إنجليزي)', 'Press Start 2P'], ['gothic', 'قوطي (إنجليزي)', 'Grenze Gotisch'], ['fraktur', 'قوطي قديم (إنجليزي)', 'UnifrakturCook'],
+  ['pirate', 'قراصنة (إنجليزي)', 'Pirata One'], ['rakkas', 'رقّاص (عربي)', 'Rakkas'], ['marhey', 'مرح (عربي)', 'Marhey'], ['ruqaa', 'رقعة (عربي)', 'Aref Ruqaa'],
+];
+// Name colour, colour of the writing below, and how thick the ring around the photo is (0 to 12, 7 is the usual).
+const hex = (v) => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : '');
+const look = (c) => `${hex(c.nameColor2) ? `;--nc2:${c.nameColor2}` : ''}${hex(c.nameColor) ? `;--nc:${c.nameColor}` : ''}${hex(c.textColor) ? `;--tc:${c.textColor}` : ''}${c.frameW != null && c.frameW !== 7 ? `;--fw:${Math.max(0, Math.min(12, Number(c.frameW) || 0))}` : ''}`;
+
+const fontOf = (c) => (c.nameFont && c.nameFont !== 'lalezar' && NAME_FONTS.some(([id]) => id === c.nameFont) ? ` nf-${c.nameFont}` : '');
+
 export function cardHtml(c, size = 'lg') {
   const color = c.color || '#2563eb';
   // The banner gets the whole top of the card: nothing is written over it but the small tag.
   const banner = c.banner ? ` style="background-image:url('${imgUrl(c.banner)}')"` : '';
   const games = (c.games || []).map((g) => `<span>${esc(g)}</span>`).join('');
-  const stats = (c.stats || []).map(([n, v]) => `<div class="pc-sb"><span>${esc(n)}</span><s><u style="width:${Number(v) || 0}%"></u></s><b>${num(Number(v) || 0)}٪</b></div>`).join('');
+  const stats = (c.stats || []).map(([n, v], i) => `<span class="pc-st" style="--sb:${stickerColor(v, i)}">${esc(n)}</span>`).join('');
   const [bgId, , bg, dark] = bgOf(c.bodyBg);
   const img = c.bodyImg ? `;--bi:url('${imgUrl(c.bodyImg)}');--bo:${(Number(c.bodyFade ?? 40) || 40) / 100}` : '';
-  return `<div class="pc pc-${size} cf-${esc(c.cardFrame || 'classic')} af-${esc(c.photoFrame || 'classic')} bg-${bgId}${dark ? ' dk' : ''}" style="--c:${esc(color)};--pbg:${bg}${img}">
+  return `<div class="pc pc-${size} cf-${esc(c.cardFrame || 'classic')} af-${esc(c.photoFrame || 'classic')} bg-${bgId}${dark ? ' dk' : ''}${fontOf(c)}${hex(c.nameColor2) ? ' ng' : ''}" style="--c:${esc(color)};--pbg:${bg}${img}${look(c)}">
     <div class="pc-top${c.banner ? ' bn' : ''}"${banner}>
       <div class="pct">${tagOf(c) ? `<small class="pc-tag">${esc(tagOf(c))}</small>` : ''}</div>
       <div class="pc-id">${faceHtml(c, 'pc-av')}
@@ -76,6 +94,7 @@ export function showReveal(card, onDone) {
   $('revealCard').innerHTML = cardHtml(card, 'lg');
   $('reveal').hidden = false;
   $('revealGo').focus();
+  setTimeout(() => playFx($('revealCard'), card.effect), 500);
   $('revealGo').onclick = () => {
     $('reveal').hidden = true;
     onDone?.();
@@ -187,7 +206,7 @@ export async function cropPicture(file, kind) {
 // ---------------------------------------------------------------------------
 // Saud's card editor
 // ---------------------------------------------------------------------------
-const blank = () => ({ name: '', tag: null, photoFrame: 'classic', cardFrame: 'classic', nick: '', role: '', quote: '', emoji: '', color: '#2563eb', games: [], stats: [], photo: null, banner: null, bodyBg: 'white', bodyImg: null, bodyFade: 40 });
+const blank = () => ({ name: '', tag: null, photoFrame: 'classic', cardFrame: 'classic', nick: '', role: '', quote: '', emoji: '', color: '#2563eb', games: [], stats: [], photo: null, banner: null, bodyBg: 'white', bodyImg: null, bodyFade: 40, nameColor: '', nameColor2: '', nameFont: 'lalezar', textColor: '', effect: '', frameW: 7 });
 const COLORS = ['#7a3ff0', '#2563eb', '#0f9b8e', '#8e3b8a', '#16a34a', '#b3261e', '#c2410c', '#db2777'];
 
 export class CardEditor {
@@ -236,6 +255,7 @@ export class CardEditor {
       name: acc.name, tag: acc.tag, owner: acc.owner, photoFrame: acc.photoFrame, cardFrame: acc.cardFrame, nick: acc.nick, role: acc.role, quote: acc.quote, emoji: acc.emoji, color: acc.color || '#2563eb',
       games: [...acc.games], stats: acc.stats.map((x) => [...x]), photo: acc.photo, banner: acc.banner,
       bodyBg: acc.bodyBg || 'white', bodyImg: acc.bodyImg || null, bodyFade: acc.bodyFade ?? 40,
+      nameColor: acc.nameColor || '', nameColor2: acc.nameColor2 || '', nameFont: acc.nameFont || 'lalezar', textColor: acc.textColor || '', frameW: acc.frameW ?? 7,
     } : { ...blank(), color: COLORS[this.accounts.length % COLORS.length] };
     this.dirty = false;
     this.fill();
@@ -256,6 +276,19 @@ export class CardEditor {
     $('fQuote').value = d.quote;
     $('fEmoji').value = d.emoji;
     $('fColor').value = d.color || '#2563eb';
+    $('fNameColor').value = d.nameColor || '#ffffff';
+    $('fTextColor').value = d.textColor || '#141414';
+    $('fNameColorReset').hidden = !d.nameColor;
+    $('fNameColor2').value = d.nameColor2 || '#ff4f8b';
+    $('fNameColor2Reset').hidden = !d.nameColor2;
+    if (!$('fNameFont').options.length) $('fNameFont').innerHTML = NAME_FONTS.map(([id, label, fam]) => `<option value="${id}" style="font-family:'${fam}'">${label}</option>`).join('');
+    $('fNameFont').value = d.nameFont || 'lalezar';
+    $('fTextColorReset').hidden = !d.textColor;
+    $('fFrameW').value = d.frameW ?? 7;
+    $('fFrameWVal').textContent = num(d.frameW ?? 7);
+    if (!$('fEffect').options.length) $('fEffect').innerHTML = `<option value="">بدون تأثير</option>${EFFECTS.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}`;
+    $('fEffect').value = d.effect || '';
+    $('fEffectPlay').disabled = !d.effect;
   }
 
   change() {
@@ -307,9 +340,9 @@ export class CardEditor {
     $('fGames').innerHTML = d.games.map((g, i) => `<span>${esc(g)} <button type="button" data-game-del="${i}" aria-label="شيل">✕</button></span>`).join('')
       + (d.games.length < 6 ? '<input id="fGameNew" maxlength="24" placeholder="+ أضف (Enter)">' : '');
     $('fStats').innerHTML = d.stats.map(([n, v], i) => `<div class="adm-srow">
-      <input data-stat-name="${i}" maxlength="16" value="${esc(n)}" placeholder="مثلاً: سهر">
-      <input type="range" data-stat-val="${i}" min="0" max="100" step="5" value="${Number(v) || 0}">
-      <b>${num(Number(v) || 0)}٪</b><button type="button" data-stat-del="${i}" aria-label="شيل">✕</button></div>`).join('');
+      <input data-stat-name="${i}" maxlength="16" value="${esc(n)}" placeholder="مثلاً: 😴 نوّام">
+      <span class="adm-sc">${STICKER_COLORS.map((c, k) => `<button type="button" data-stat-color="${i}" data-k="${k}" style="--sb:${c}" class="${stickerColor(v, i) === c ? 'on' : ''}" aria-label="لون ${k + 1}"></button>`).join('')}</span>
+      <button type="button" data-stat-del="${i}" aria-label="شيل">✕</button></div>`).join('');
     $('addStat').hidden = d.stats.length >= 5;
 
     $('admPreview').innerHTML = cardHtml({ ...d, name: d.name || 'الاسم', owner: acc?.owner }, 'lg');
@@ -400,6 +433,11 @@ export class CardEditor {
     field('fQuote', 'quote');
     field('fEmoji', 'emoji');
     field('fColor', 'color');
+    field('fNameFont', 'nameFont');
+    field('fEffect', 'effect');
+    // picking an effect shows it straight away on the preview
+    $('fEffect').addEventListener('change', () => { $('fEffectPlay').disabled = !this.draft.effect; setTimeout(() => playFx($('admPreview'), this.draft.effect), 60); });
+    $('fEffectPlay').addEventListener('click', () => playFx($('admPreview'), this.draft.effect));
     $('fGames').addEventListener('keydown', (e) => {
       if (e.target.id !== 'fGameNew' || e.key !== 'Enter') return;
       e.preventDefault();
@@ -424,23 +462,18 @@ export class CardEditor {
         $('admPreview').innerHTML = cardHtml({ ...this.draft, name: this.draft.name || 'الاسم' }, 'lg');
         $('admSaved').textContent = 'ما انحفظ';
         $('admSaved').classList.add('dirty');
-      } else if (t.dataset.statVal != null) {
-        this.draft.stats[Number(t.dataset.statVal)][1] = Number(t.value);
-        t.nextElementSibling.textContent = `${num(t.value)}٪`;
-        this.dirty = true;
-        $('admPreview').innerHTML = cardHtml({ ...this.draft, name: this.draft.name || 'الاسم' }, 'lg');
-        $('admSaved').textContent = 'ما انحفظ';
-        $('admSaved').classList.add('dirty');
       }
     });
     $('fStats').addEventListener('click', (e) => {
+      const sc = e.target.closest('[data-stat-color]');
+      if (sc) { this.draft.stats[Number(sc.dataset.statColor)][1] = Number(sc.dataset.k); this.change(); return; }
       const b = e.target.closest('[data-stat-del]');
       if (!b) return;
       this.draft.stats.splice(Number(b.dataset.statDel), 1);
       this.change();
     });
     $('addStat').onclick = () => {
-      this.draft.stats.push(['', 50]);
+      this.draft.stats.push(['', this.draft.stats.length % STICKER_COLORS.length]);
       this.change();
       $('fStats').querySelector(`[data-stat-name="${this.draft.stats.length - 1}"]`)?.focus();
     };
@@ -457,6 +490,12 @@ export class CardEditor {
       this.change();
     });
     // Sliding only redraws the preview, so the slider keeps working under the finger.
+    this.preview = () => {
+      this.dirty = true;
+      $('admPreview').innerHTML = cardHtml({ ...this.draft, name: this.draft.name || 'الاسم' }, 'lg');
+      $('admSaved').textContent = 'ما انحفظ';
+      $('admSaved').classList.add('dirty');
+    };
     $('fBodyFade').addEventListener('input', (e) => {
       this.draft.bodyFade = Number(e.target.value);
       this.dirty = true;
@@ -464,6 +503,16 @@ export class CardEditor {
       $('admPreview').innerHTML = cardHtml({ ...this.draft, name: this.draft.name || 'الاسم' }, 'lg');
       $('admSaved').textContent = 'ما انحفظ';
       $('admSaved').classList.add('dirty');
+    });
+    // Colours of the writing: the reset button goes back to how the card looks by itself.
+    for (const [id, key] of [['fNameColor', 'nameColor'], ['fNameColor2', 'nameColor2'], ['fTextColor', 'textColor']]) {
+      $(id).addEventListener('input', (e) => { this.draft[key] = e.target.value; $(`${id}Reset`).hidden = false; this.preview(); });
+      $(`${id}Reset`).onclick = () => { this.draft[key] = ''; this.fill(); this.change(); };
+    }
+    $('fFrameW').addEventListener('input', (e) => {
+      this.draft.frameW = Number(e.target.value);
+      $('fFrameWVal').textContent = num(e.target.value);
+      this.preview();
     });
     $('admSave').onclick = () => this.save();
     $('admDelete').onclick = () => {

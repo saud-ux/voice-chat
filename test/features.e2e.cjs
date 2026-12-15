@@ -135,7 +135,7 @@ window.onYouTubeIframeAPIReady?.();
   // Owner powers
   check(await waitFor(a, () => window.__majlis.S.admin === true), 'owner link gives admin powers');
   check(await a.evaluate(() => !location.hash), 'admin key is hidden from the address bar');
-  check(await waitFor(b, (id) => document.querySelector(`.mini[data-person="${id}"] .crown`), a.id), 'others see a crown next to the owner');
+  check(await waitFor(b, (id) => document.querySelector(`.pp.on[data-person="${id}"] .crown`), a.id), 'others see a crown next to the owner');
   await b.evaluate(() => window.__majlis.send({ t: 'auth', key: 'wrong-key' }));
   await sleep(500);
   check(await b.evaluate(() => window.__majlis.S.admin === false), 'a wrong key gives no powers');
@@ -146,6 +146,7 @@ window.onYouTubeIframeAPIReady?.();
 
   // Force-mute B for everyone
   await a.click(`.tile[data-uid="${b.id}"]`);
+  if (await a.isVisible('#popAdminBtn')) await a.click('#popAdminBtn');
   check(await a.isVisible('#popAdmin'), 'admin section shows in the person card');
   await a.click('#popFmute');
   check(await waitFor(b, () => window.__majlis.S.fmute && document.querySelector('#micBtn span').textContent === 'مكتوم من المشرف'), 'B sees "مكتوم من المشرف"');
@@ -163,7 +164,7 @@ window.onYouTubeIframeAPIReady?.();
   await a.click('[data-lock="on"]');
   check(await waitFor(c, () => document.querySelector('.room[data-room="game1"] .room-lock')), 'others see game1 is locked');
   await c.click('.lobby-room[data-room="game1"]');
-  check(await toastHas(c, 'مقفولة'), 'C is told the room is locked');
+  check(await toastHas(c, 'الروم مقفول'), 'C is told the room is locked');
   await c.evaluate(() => window.__majlis.send({ t: 'join', room: 'game1' }));
   await sleep(500);
   check(await c.evaluate(() => !window.__majlis.S.members.find((m) => m.id === window.__majlis.S.me.id).room), 'server refuses C even if C tries directly');
