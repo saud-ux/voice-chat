@@ -2350,7 +2350,7 @@ async function showGroup() {
     ${p.banner ? `<span class="gp-bn" style="background-image:url('${imgUrl(p.banner)}')"></span>` : ''}
     <span class="gp-face">${faceHtml(p, 'gp-av')}${p.online ? '<i class="gp-on" title="متصل الحين"></i>' : ''}</span>
     <span class="gp-who"><b class="${/^#[0-9a-f]{6}$/i.test(p.nameColor2 || '') ? 'ng' : ''}" style="${nameStyle(p)}">${esc(p.name)}</b>${p.quote || p.nick ? `<small>${esc(p.quote || p.nick)}</small>` : ''}</span>
-    <em>${p.token === S.token ? 'أنت ✓' : 'ادخل'}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></em></button>`).join('');
+    <em aria-label="${p.token === S.token ? 'أنت' : 'ادخل'}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${p.token === S.token ? 'M5 12.5l4.5 4.5L19 7.5' : 'M15 5l-7 7 7 7'}"/></svg></em></button>`).join('');
   list.onclick = (e) => {
     const p = people[e.target.closest('[data-gp]')?.dataset.gp];
     if (!p) return;
