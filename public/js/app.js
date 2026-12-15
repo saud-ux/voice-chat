@@ -2332,13 +2332,11 @@ async function showGroup() {
     return showLocked('رابط الشلة هذا ما عاد يشتغل. اطلب الرابط الجديد من سعود.');
   }
   const list = $('groupList');
-  const onlineCount = people.filter((p) => p.online).length;
   const pickList = () => {
     $('groupAsk').hidden = true;
     list.hidden = false;
     $('group').classList.remove('asking');
     $('groupText').textContent = people.length ? 'اضغط على اسمك وتدخل بحسابك' : 'ما فيه أحد في الشلة للحين.';
-    $('groupCount').textContent = people.length ? `${num(people.length)} في الشلة${onlineCount ? ` · ${num(onlineCount)} متصلين الحين` : ''}` : '';
   };
   // One strip per person: their banner behind their picture, name (in their card's font and colours) and famous line.
   const nameStyle = (p) => {
@@ -2359,7 +2357,6 @@ async function showGroup() {
     $('group').classList.add('asking');
     $('groupAskCard').innerHTML = cardHtml(p, 'lg');
     $('groupText').textContent = `أنت ${p.name}؟`;
-    $('groupCount').textContent = '';
     scrollTo(0, 0);
     $('groupYes').focus();
     $('groupYes').onclick = () => {

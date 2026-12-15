@@ -38,6 +38,10 @@
   };
   // Automated test browsers skip it unless they ask for it.
   if (navigator.webdriver && localStorage.getItem('majlis:intro') !== 'on') { done = true; el.remove(); return; }
+  // The group link (…/شلة/<code>) opens straight on the names, no intro.
+  let path = location.pathname;
+  try { path = decodeURIComponent(path); } catch {}
+  if (/^\/(all|شلة)\//.test(path)) { done = true; video.removeAttribute('src'); video.load(); el.remove(); return; }
   video.addEventListener('ended', end);
   video.addEventListener('error', end);
   el.addEventListener('click', end);
@@ -101,7 +105,6 @@
     <img class="group-logo" src="/icons/logo-128.png" alt="" width="64" height="64">
     <h1>DISAUD</h1>
     <p id="groupText"></p>
-    <small id="groupCount" class="gp-count"></small>
     <div id="groupList" class="gp-list"></div>
     <div id="groupAsk" class="gp-ask" hidden>
       <div id="groupAskCard"></div>
