@@ -2,7 +2,7 @@ import { SfuConnection } from './sfu.js';
 import { AudioEngine } from './audio.js';
 import { openMic, aiNoiseSupported } from './mic.js';
 import { WatchParty, parseYouTube } from './watch.js';
-import { cardHtml, faceHtml, showReveal, CardEditor } from './cards.js';
+import { cardHtml, faceHtml, imgUrl, NAME_FONTS, showReveal, CardEditor } from './cards.js';
 import { playFx } from './card-fx.js';
 import { animateTab, swipeTabs, placePill } from './tab-motion.js';
 import { VoiceRecorder, canRecord, voiceHtml, toggleVoice, rebindVoice, fmtDur } from './voice-note.js';
@@ -2332,21 +2332,35 @@ async function showGroup() {
     return showLocked('رابط الشلة هذا ما عاد يشتغل. اطلب الرابط الجديد من سعود.');
   }
   const list = $('groupList');
+  const onlineCount = people.filter((p) => p.online).length;
   const pickList = () => {
     $('groupAsk').hidden = true;
     list.hidden = false;
-    $('groupText').textContent = people.length ? 'مين أنت؟ اضغط على اسمك.' : 'ما فيه أحد في الشلة للحين.';
+    $('group').classList.remove('asking');
+    $('groupText').textContent = people.length ? 'اضغط على اسمك وتدخل بحسابك' : 'ما فيه أحد في الشلة للحين.';
+    $('groupCount').textContent = people.length ? `${num(people.length)} في الشلة${onlineCount ? ` · ${num(onlineCount)} متصلين الحين` : ''}` : '';
   };
-  list.innerHTML = people.map((p, i) => `<button type="button" class="gp" data-gp="${i}">
-    ${faceHtml(p, 'gp-av')}<span class="gp-who"><b>${esc(p.name)}</b>${p.nick ? `<small>${esc(p.nick)}</small>` : ''}</span>
-    ${p.token === S.token ? '<em>أنت</em>' : ''}</button>`).join('');
+  // One strip per person: their banner behind their picture, name (in their card's font and colours) and famous line.
+  const nameStyle = (p) => {
+    const font = NAME_FONTS.find(([id]) => id === p.nameFont && id !== 'lalezar');
+    const hex = (v) => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : '');
+    return [font ? `font-family:'${font[2]}','Lalezar',sans-serif` : '', hex(p.nameColor) ? `--nc:${p.nameColor}` : '', hex(p.nameColor2) ? `--nc2:${p.nameColor2}` : ''].filter(Boolean).join(';');
+  };
+  list.innerHTML = people.map((p, i) => `<button type="button" class="gp${p.banner ? ' bn' : ''}${p.token === S.token ? ' me' : ''}" data-gp="${i}" style="--c:${esc(p.color || '#5865f2')};--i:${i}">
+    ${p.banner ? `<span class="gp-bn" style="background-image:url('${imgUrl(p.banner)}')"></span>` : ''}
+    <span class="gp-face">${faceHtml(p, 'gp-av')}${p.online ? '<i class="gp-on" title="متصل الحين"></i>' : ''}</span>
+    <span class="gp-who"><b class="${/^#[0-9a-f]{6}$/i.test(p.nameColor2 || '') ? 'ng' : ''}" style="${nameStyle(p)}">${esc(p.name)}</b>${p.quote || p.nick ? `<small>${esc(p.quote || p.nick)}</small>` : ''}</span>
+    <em>${p.token === S.token ? 'أنت ✓' : 'ادخل'}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></em></button>`).join('');
   list.onclick = (e) => {
     const p = people[e.target.closest('[data-gp]')?.dataset.gp];
     if (!p) return;
     list.hidden = true;
     $('groupAsk').hidden = false;
-    $('groupAskFace').innerHTML = faceHtml(p, 'gp-av gp-av-lg');
+    $('group').classList.add('asking');
+    $('groupAskCard').innerHTML = cardHtml(p, 'lg');
     $('groupText').textContent = `أنت ${p.name}؟`;
+    $('groupCount').textContent = '';
+    scrollTo(0, 0);
     $('groupYes').focus();
     $('groupYes').onclick = () => {
       S.token = p.token;

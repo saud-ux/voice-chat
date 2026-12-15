@@ -327,10 +327,12 @@ export class Majlis extends DurableObject {
     const code = cleanGroupCode(body?.code);
     const group = await this.store.get('group');
     if (!code || !group || !(await sameSecret(code, group))) return json({ error: 'bad_link' }, 403);
+    // Who is on the site right now comes first, with a green dot.
+    const online = new Set(this.live().map((a) => a.id));
     const people = Object.values(await this.accounts())
       .filter((a) => !a.owner && a.token)
-      .map((a) => ({ id: a.id, name: a.name, nick: a.nick || '', emoji: a.emoji || '', color: a.color || '', photo: a.photo || null, token: a.token }))
-      .sort((x, y) => x.name.localeCompare(y.name, 'ar'));
+      .map((a) => ({ ...publicCard(a), token: a.token, online: online.has(a.id) }))
+      .sort((x, y) => (y.online - x.online) || x.name.localeCompare(y.name, 'ar'));
     return json({ people });
   }
 

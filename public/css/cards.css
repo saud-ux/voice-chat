@@ -135,30 +135,66 @@
 .locked h1 { font: 400 40px 'Lalezar', sans-serif; margin: 26px 0 6px; }
 .locked p { margin: 0; font-weight: 600; line-height: 1.7; opacity: .8; }
 
-/* ---------- The group link: pick your name ---------- */
-.group { overflow-y: auto; }
-.group-card { transform: none; padding: 28px 22px; }
-.gp-list { display: grid; gap: 8px; margin-top: 18px; text-align: start; }
-.gp {
-  display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 12px; border: 2.5px solid var(--ink); border-radius: 16px;
-  background: #fff; color: inherit; font: inherit; text-align: start; cursor: pointer; box-shadow: 3px 3px 0 var(--ink);
+/* ---------- The group link: a strip per person ---------- */
+.group {
+  position: fixed; inset: 0; z-index: 55; overflow-y: auto; color: #f2f3f5; font-family: 'Readex Pro', sans-serif;
+  background: radial-gradient(120% 50% at 50% 0, #5865f233, #0000 70%), #232428;
 }
-.gp:hover { background: var(--cream2); }
-.gp:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
-.gp:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
-.gp-who { flex: 1; min-width: 0; }
-.gp-who b { font: 400 20px 'Lalezar', sans-serif; display: block; }
-.gp-who small { font-size: 12px; opacity: .7; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.gp em { font-style: normal; font-size: 12px; font-weight: 700; color: #15803d; }
+.group-in { width: min(480px, 100%); margin: 0 auto; padding: 30px 14px 48px; text-align: center; }
+.group-logo { display: block; width: 72px; height: 72px; margin: 0 auto; border-radius: 20px; box-shadow: 0 10px 30px #5865f266; animation: gp-float 4s ease-in-out infinite; }
+.group h1 { font: 400 36px 'Lalezar', sans-serif; margin: 12px 0 0; letter-spacing: .5px; }
+.group p { margin: 2px 0 4px; font-weight: 600; opacity: .8; }
+.gp-count { display: inline-block; margin-bottom: 20px; font-size: 12px; font-weight: 700; padding: 3px 12px; border-radius: 99px; background: #ffffff12; color: #b5bac1; }
+.gp-count:empty { display: none; }
+.gp-list { display: grid; gap: 12px; }
+.gp {
+  position: relative; isolation: isolate; display: flex; align-items: center; gap: 14px; width: 100%; min-height: 92px; padding: 12px 16px; overflow: hidden;
+  border: 0; border-radius: 18px; color: #fff; font: inherit; text-align: start; cursor: pointer;
+  background: linear-gradient(135deg, var(--c), color-mix(in srgb, var(--c) 40%, #000));
+  box-shadow: 0 0 0 1px #ffffff14, 0 8px 22px #0006; transition: transform .2s, box-shadow .2s;
+  animation: gp-in .45s calc(var(--i) * 60ms) both cubic-bezier(.2, .9, .3, 1.2);
+}
+/* The person's colour as a thin edge on the name side. */
+.gp::before { content: ''; position: absolute; inset-block: 14px; inset-inline-start: 0; width: 4px; border-radius: 0 4px 4px 0; background: var(--c); z-index: 2; }
+.gp::after { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(to left, #000c 0, #0006 40%, #0000 75%); }
+.gp-bn { position: absolute; inset: 0; z-index: -2; background-size: cover; background-position: center; transition: transform .6s; }
+.gp > :not(.gp-bn) { position: relative; z-index: 1; }
+.gp:hover { transform: translateY(-3px); box-shadow: 0 0 0 2px var(--c), 0 14px 30px #0008; }
+.gp:hover .gp-bn { transform: scale(1.06); }
+.gp:active { transform: scale(.98); }
+.gp:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+.gp-face { position: relative; flex: none; }
 .gp-av {
-  width: 44px; height: 44px; border-radius: 50%; flex: none; display: grid; place-items: center; color: #fff;
-  font: 400 21px 'Lalezar', sans-serif; background-size: cover; background-position: center;
-  box-shadow: 0 0 0 2.5px #fff, 0 0 0 4.5px var(--ink);
+  width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; color: #fff;
+  font: 400 26px 'Lalezar', sans-serif; background-size: cover; background-position: center;
+  box-shadow: 0 0 0 3px #fff, 0 0 0 5px var(--c), 0 6px 14px #0009;
 }
 .gp-av.has-photo { color: transparent; }
-.gp-av-lg { width: 110px; height: 110px; font-size: 52px; margin: 18px auto 22px; }
-.gp-btns { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
-.gp-no { background: none; border: 0; color: inherit; font: 700 14px 'Readex Pro', sans-serif; text-decoration: underline; cursor: pointer; padding: 6px 10px; }
+.gp-on { position: absolute; bottom: 0; inset-inline-end: -2px; width: 16px; height: 16px; border-radius: 50%; background: #23a55a; box-shadow: 0 0 0 3px #232428; }
+.gp-who { flex: 1; min-width: 0; }
+.gp-who b { font: 400 26px/1.15 'Lalezar', sans-serif; display: block; color: var(--nc, #fff); text-shadow: 0 2px 8px #000a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gp-who b.ng { background: linear-gradient(90deg, var(--nc, #fff), var(--nc2)); -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: none; filter: drop-shadow(0 2px 4px #000a); }
+.gp-who small { display: block; margin-top: 2px; font-size: 13px; font-weight: 600; color: #ffffffd9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gp em {
+  flex: none; display: inline-flex; align-items: center; gap: 4px; font-style: normal; font: 400 16px 'Lalezar', sans-serif;
+  padding: 5px 12px 5px 16px; border-radius: 99px; background: #5865f2; box-shadow: 0 4px 12px #5865f288, inset 0 1px 0 #ffffff40;
+  transition: background .2s, gap .2s;
+}
+.gp em svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.gp:hover em { background: #4752c4; gap: 8px; }
+.gp.me em { background: #23a55a; box-shadow: 0 4px 12px #23a55a88, inset 0 1px 0 #ffffff40; }
+.gp-ask { animation: gp-pop .4s both cubic-bezier(.2, .9, .3, 1.3); }
+.gp-ask #groupAskCard { max-width: 360px; margin: 14px auto 24px; text-align: start; color: var(--ink); filter: drop-shadow(0 18px 40px #0009); }
+.gp-btns { display: flex; justify-content: center; align-items: center; gap: 10px; flex-wrap: wrap; }
+.gp-yes { border: 0; border-radius: 16px; background: #5865f2; color: #fff; font: 400 24px 'Lalezar', sans-serif; padding: 9px 40px; cursor: pointer; box-shadow: 0 5px 0 #3b45b5, 0 10px 24px #5865f266; }
+.gp-yes:hover { background: #4f5bdc; }
+.gp-yes:active { transform: translateY(3px); box-shadow: 0 2px 0 #3b45b5; }
+.gp-no { background: none; border: 0; color: inherit; font: 700 14px 'Readex Pro', sans-serif; text-decoration: underline; cursor: pointer; padding: 6px 10px; opacity: .75; }
+.gp-no:hover { opacity: 1; }
+@keyframes gp-in { from { opacity: 0; transform: translateY(14px) scale(.97); } }
+@keyframes gp-pop { from { opacity: 0; transform: scale(.9); } }
+@keyframes gp-float { 50% { transform: translateY(-4px) rotate(-2deg); } }
+@media (prefers-reduced-motion: reduce) { .gp, .gp-ask, .group-logo { animation: none; } .gp-bn { transition: none; } }
 
 /* ---------- First time in ---------- */
 .reveal {
