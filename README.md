@@ -46,6 +46,9 @@ https://majlis-saud.hollowzulfi.workers.dev
 - Private messages between two people (the chips above the chat switch between the room chat and
   each conversation). They reach people who are away too: the unread count waits for them, and
   they get a notification (at most one a minute per sender). Last 100 messages per pair are kept.
+- Files in private messages: the clip button (or paste / drag-drop) sends any file up to 10 MB; pictures still go as
+  pictures. Stored like pictures, and they always download under the name they were sent with (never open inside the site).
+  Room chats stay pictures-only.
 - `@name` in a room chat: suggestions while typing; the person gets a pop-up with "روح للغرفة"
   if they're online somewhere else, or a notification if they're away.
 
@@ -144,6 +147,7 @@ node test/features.e2e.cjs http://127.0.0.1:8787 --fake-sfu  # owner powers, pri
 node test/media.e2e.cjs http://127.0.0.1:8787 --fake-sfu     # voice messages, editing, YouTube queue, cameras
 node test/accounts.e2e.cjs http://127.0.0.1:8787              # locked site, card editor, private links
 node test/group.e2e.cjs http://127.0.0.1:8787                 # the group link
+LANG=C.UTF-8 node test/files.e2e.cjs http://127.0.0.1:8787  # files in private messages
 node test/push.test.mjs                              # notification encryption vs. the RFC 8291 example
 ```
 

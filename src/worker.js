@@ -1,4 +1,4 @@
-import { Majlis, IMG_MAX } from './majlis.js';
+import { Majlis, IMG_MAX, FILE_MAX } from './majlis.js';
 import { serveStatic } from './static.js';
 import { publicKeyOf } from './push.js';
 
@@ -33,9 +33,10 @@ export default {
       return majlis().fetch(request);
     }
 
-    // Chat pictures: upload (POST /api/img) and view (GET /api/img/<id>).
+    // Chat pictures, voice messages and private files: upload (POST /api/img) and view (GET /api/img/<id>).
     if (path === '/api/img' && request.method === 'POST') {
-      if (Number(request.headers.get('content-length') || IMG_MAX + 1) > IMG_MAX) return json({ error: 'too_large' }, 413);
+      const max = url.searchParams.get('kind') === 'file' ? FILE_MAX : IMG_MAX;
+      if (Number(request.headers.get('content-length') || max + 1) > max) return json({ error: 'too_large' }, 413);
       return majlis().fetch(request);
     }
     if (/^\/api\/img\/[0-9a-f-]{36}$/.test(path) && (request.method === 'GET' || request.method === 'HEAD')) {

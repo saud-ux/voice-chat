@@ -73,6 +73,8 @@
     <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
     <symbol id="i-reply" viewBox="0 0 24 24"><path d="M15 17l5-5-5-5M20 12h-9a7 7 0 0 0-7 7v1"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></symbol>
+    <symbol id="i-clip" viewBox="0 0 24 24"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></symbol>
     <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
     <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
@@ -177,7 +179,7 @@
     <form id="chatForm" class="chat-form">
       <label class="icon-btn attach" id="attachBtn" title="أرسل صورة">
         <input type="file" id="imgInput" accept="image/*" class="sr-only">
-        <svg><use href="#i-image"/></svg><span class="sr-only">أرسل صورة</span>
+        <svg><use id="attachIcon" href="#i-image"/></svg><span class="sr-only" id="attachLabel">أرسل صورة</span>
       </label>
       <label for="chatInput" class="sr-only">اكتب رسالة</label>
       <input id="chatInput" class="input" maxlength="500" autocomplete="off" placeholder="اكتب رسالة…">

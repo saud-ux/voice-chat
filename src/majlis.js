@@ -17,6 +17,7 @@ const NEW_ROOM_HEADSTART = 30_000; // a new room isn't "empty" until its maker h
 const KICK_MS = 2 * 60_000; // someone kicked out of a room can't come back for this long
 export const REACTIONS = ['👍', '😂', '❤️', '🔥', '😮', '😢'];
 export const IMG_MAX = 1_500_000;
+export const FILE_MAX = 10_000_000; // files sent in private messages (100 pieces of IMG_CHUNK)
 const IMG_CHUNK = 100_000; // images are stored in pieces, well under the storage value limit
 const IMG_ORPHAN_MS = 15 * 60_000; // uploaded but never sent → deleted after this
 const NOTIFY_GAP_MS = 10 * 60_000; // at most one "X joined" notification per person per 10 minutes
@@ -41,9 +42,11 @@ const dim = (v) => {
   const n = Math.round(Number(v));
   return n > 0 && n <= 20000 ? n : null;
 };
-const snippet = (m) => cut([m.text, m.img ? '📷 صورة' : '', m.voice ? '🎤 رسالة صوتية' : ''].filter(Boolean).join(' · '), 90);
-// Pictures and voice messages are stored the same way; these are the stored file ids a message uses.
-const filesOf = (m) => [m.img?.id, m.voice?.id].filter(Boolean);
+const snippet = (m) => cut([m.text, m.img ? '📷 صورة' : '', m.voice ? '🎤 رسالة صوتية' : '', m.file ? `📎 ${m.file.name}` : ''].filter(Boolean).join(' · '), 90);
+// Pictures, voice messages and files are stored the same way; these are the stored file ids a message uses.
+const filesOf = (m) => [m.img?.id, m.voice?.id, m.file?.id].filter(Boolean);
+// A file's name as sent: no folders, no control characters, at most 120 characters.
+const cleanFileName = (s) => cut(String(s ?? '').replace(/[\u0000-\u001f\u007f"\\/]/g, '').trim(), 120).trim() || 'ملف';
 const VOICE_MAX_SEC = 120;
 // Accounts: Saud makes one per friend; each gets a private link (…/دخول/<token>).
 const TOKEN_ABC = 'abcdefghijkmnpqrstuvwxyz23456789';
@@ -785,13 +788,25 @@ export class Majlis extends DurableObject {
         voice = { id: voiceId, dur: Math.round(dur * 10) / 10, peaks };
       }
     }
-    if (!text && !img && !voice) return;
+    let file = null;
+    const fileId = !img && !voice && cleanUuid(m.file?.id);
+    if (fileId) {
+      const meta = await this.store.get(`imgmeta:${fileId}`);
+      if (meta && meta.kind === 'file' && meta.uid === a.id && meta.ch === c.key && !meta.used) {
+        meta.used = true;
+        await this.store.put(`imgmeta:${fileId}`, meta);
+        await this.setPending(fileId, null);
+        file = { id: fileId, name: meta.name || 'ملف', size: meta.size };
+      }
+    }
+    if (!text && !img && !voice && !file) return;
     const list = (await this.store.get(c.key)) || [];
     const msg = { id: crypto.randomUUID(), uid: a.id, name: a.name, text, ts: Date.now() };
     if (img) msg.img = img;
     if (voice) msg.voice = voice;
+    if (file) msg.file = file;
     const ref = typeof m.replyTo === 'string' && list.find((x) => x.id === m.replyTo);
-    if (ref) msg.reply = { id: ref.id, uid: ref.uid, name: ref.name, text: cut(ref.text || '', 90), img: Boolean(ref.img), voice: Boolean(ref.voice) };
+    if (ref) msg.reply = { id: ref.id, uid: ref.uid, name: ref.name, text: cut(ref.text || '', 90), img: Boolean(ref.img), voice: Boolean(ref.voice), ...(ref.file ? { file: { name: ref.file.name } } : {}) };
     if (c.room) {
       const mentions = await this.findMentions(text);
       if (mentions.length) msg.mentions = mentions;
@@ -826,7 +841,7 @@ export class Majlis extends DurableObject {
     const msg = list.find((x) => x.id === m.id && x.uid === a.id);
     if (!msg || msg.voice) return;
     const text = String(m.text ?? '').replace(/\r/g, '').trim().slice(0, 500);
-    if ((!text && !msg.img) || text === msg.text) return;
+    if ((!text && !msg.img && !msg.file) || text === msg.text) return;
     msg.text = text;
     msg.edited = Date.now();
     if (c.room) {
@@ -1031,22 +1046,24 @@ export class Majlis extends DurableObject {
     const acc = await this.accountByToken(request.headers.get('x-majlis-token'));
     const uid = acc?.id;
     const sender = uid && this.live().find((a) => a.id === uid);
-    const kind = { voice: 'voice', avatar: 'avatar' }[url.searchParams.get('kind')] || 'image';
+    const kind = { voice: 'voice', avatar: 'avatar', file: 'file' }[url.searchParams.get('kind')] || 'image';
     // Profile pictures and banners: only Saud uploads them, from the card editor.
     const c = kind === 'avatar' ? (acc?.owner ? { key: 'card' } : null) : sender && (await this.channel(sender, url.searchParams.get('ch') || 'room'));
-    if (!c) return json({ error: 'not_allowed' }, 403);
+    // Any kind of file, but only in private messages.
+    if (!c || (kind === 'file' && !c.peer)) return json({ error: 'not_allowed' }, 403);
     const now = Date.now();
     if (kind !== 'avatar' && now - (this.lastUpload.get(uid) || 0) < 1000) return json({ error: 'slow_down' }, 429);
     this.lastUpload.set(uid, now);
     const buf = new Uint8Array(await request.arrayBuffer());
-    if (!buf.length || buf.length > IMG_MAX) return json({ error: 'too_large' }, 413);
-    const type = kind === 'voice' ? sniffAudio(buf) : sniffImage(buf);
+    if (!buf.length || buf.length > (kind === 'file' ? FILE_MAX : IMG_MAX)) return json({ error: 'too_large' }, 413);
+    // Files are never shown in the page, only downloaded, so their type doesn't matter.
+    const type = kind === 'file' ? 'application/octet-stream' : kind === 'voice' ? sniffAudio(buf) : sniffImage(buf);
     if (!type) return json({ error: kind === 'voice' ? 'not_audio' : 'not_image' }, 415);
     const id = crypto.randomUUID();
     const entries = {};
     let n = 0;
     for (let i = 0; i < buf.length; i += IMG_CHUNK) entries[`img:${id}:${n++}`] = buf.slice(i, i + IMG_CHUNK);
-    entries[`imgmeta:${id}`] = { type, kind, n, size: buf.length, uid, ch: c.key, ts: now, used: false };
+    entries[`imgmeta:${id}`] = { type, kind, n, size: buf.length, uid, ch: c.key, ts: now, used: false, ...(kind === 'file' ? { name: cleanFileName(url.searchParams.get('name')) } : {}) };
     await this.store.put(entries);
     await this.setPending(id, now);
     await this.ensureAlarm();
@@ -1072,6 +1089,13 @@ export class Majlis extends DurableObject {
       'content-security-policy': "default-src 'none'",
       'accept-ranges': 'bytes',
     };
+    // Files always download (never open in the site), under the name they were sent with.
+    if (meta.kind === 'file') {
+      const name = meta.name || 'file';
+      headers['content-security-policy'] = "default-src 'none'; sandbox";
+      // filename* carries the real (often Arabic) name; filename is a plain-letters copy for old browsers.
+      headers['content-disposition'] = `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\%]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+    }
     // Voice messages: Safari only plays audio it can fetch in pieces.
     const range = /^bytes=(\d*)-(\d*)$/.exec(request?.headers.get('range') || '');
     if (range && (range[1] || range[2])) {

@@ -31,6 +31,7 @@ const SCREEN = { width: 1920, height: 1080, fps: 60, bitrate: 6_000_000, hint: '
 
 const REACTIONS = ['👍', '😂', '❤️', '🔥', '😮', '😢'];
 const IMG_MAX = 1_500_000;
+const FILE_MAX = 10_000_000; // any file, in private messages only
 
 function loadSettings() {
   const saved = store.get('settings', {});
@@ -1197,7 +1198,13 @@ function renderNet() {
 
 // Chat -----------------------------------------------------------------------
 const nearBottom = (box) => box.scrollHeight - box.scrollTop - box.clientHeight < 80;
-const snippet = (m) => [m.text, m.img ? '📷 صورة' : '', m.voice ? '🎤 رسالة صوتية' : ''].filter(Boolean).join(' · ');
+const snippet = (m) => [m.text, m.img ? '📷 صورة' : '', m.voice ? '🎤 رسالة صوتية' : '', m.file ? `📎 ${m.file.name}` : ''].filter(Boolean).join(' · ');
+// 1234567 → "1.2 MB"
+const fileSize = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : n >= 1e3 ? `${Math.round(n / 1e3)} KB` : `${n} B`);
+const fileHtml = (f) => `<a class="msg-file" href="/api/img/${esc(f.id)}" download="${esc(f.name)}" title="نزّل ${esc(f.name)}">
+  <span class="msg-file-ic">${icon('file')}</span>
+  <span class="msg-file-txt"><b dir="auto">${esc(f.name)}</b><small dir="ltr">${fileSize(Number(f.size) || 0)}</small></span>
+  <span class="msg-file-dl">${icon('download')}</span></a>`;
 
 // "@name" becomes a highlighted chip; the server already decided who was mentioned.
 function withMentions(html, msg) {
@@ -1236,7 +1243,7 @@ function msgHtml(msg, prev) {
     ${avatar({ id: msg.uid, name: msg.name }, 36)}
     <div class="msg-body">
       <div class="msg-meta"><b>${esc(msg.name)}</b><time>${timeOf(msg.ts)}</time>${msg.edited ? '<span class="edited">(معدّلة)</span>' : ''}</div>
-      ${reply}${msg.text ? `<p>${withMentions(linkify(msg.text), msg)}</p>` : ''}${img}${msg.voice ? voiceHtml(msg.voice, icon) : ''}${reacts}
+      ${reply}${msg.text ? `<p>${withMentions(linkify(msg.text), msg)}</p>` : ''}${img}${msg.voice ? voiceHtml(msg.voice, icon) : ''}${msg.file ? fileHtml(msg.file) : ''}${reacts}
     </div>
     ${actions}
   </div>`;
@@ -1259,6 +1266,13 @@ function renderChat({ keepScroll = false } = {}) {
   input.disabled = !ok;
   $('imgInput').disabled = !ok;
   $('attachBtn').classList.toggle('disabled', !ok);
+  // Private messages take any file; room chats take pictures only.
+  const attachLabel = peer ? 'أرسل ملف أو صورة' : 'أرسل صورة';
+  $('imgInput').accept = peer ? '' : 'image/*';
+  $('attachBtn').title = attachLabel;
+  $('attachLabel').textContent = attachLabel;
+  $('attachIcon').setAttribute('href', peer ? '#i-clip' : '#i-image');
+  $('dropHint').textContent = peer ? 'افلت الملف هنا عشان ترسله' : 'افلت الصورة هنا عشان ترسلها';
   $('voiceBtn').disabled = !ok;
   input.placeholder = peer ? `اكتب لـ ${personName(peer)}…` : S.room ? 'اكتب رسالة… (@ عشان تمنشن أحد)' : 'ادخل روم عشان تكتب';
   if (!peer && !S.room) {
@@ -1551,7 +1565,7 @@ function startEdit(id) {
 function saveEdit() {
   const msg = S.editing;
   const text = $('chatInput').value.trim();
-  if (msg && text !== (msg.text || '') && (text || msg.img)) send({ t: 'chat-edit', ch: S.conv, id: msg.id, text });
+  if (msg && text !== (msg.text || '') && (text || msg.img || msg.file)) send({ t: 'chat-edit', ch: S.conv, id: msg.id, text });
   clearReply();
 }
 
@@ -1589,8 +1603,8 @@ async function prepareImage(file) {
   return { blob, w, h };
 }
 
-async function uploadFile(blob, ch, kind) {
-  const q = new URLSearchParams({ ch, ...(kind ? { kind } : {}) });
+async function uploadFile(blob, ch, kind, name) {
+  const q = new URLSearchParams({ ch, ...(kind ? { kind } : {}), ...(name ? { name } : {}) });
   const res = await fetch(`/api/img?${q}`, {
     method: 'POST',
     headers: { 'content-type': blob.type || 'application/octet-stream', 'x-majlis-token': S.token || '' },
@@ -1623,6 +1637,38 @@ async function sendImage(file) {
     t.remove();
     uploading = false;
   }
+}
+
+// Any file, in a private conversation: sent as it is (pictures still go as pictures).
+async function sendFile(file) {
+  if (!canWrite() || !file || uploading || !dmPeer(S.conv)) return;
+  if (!file.size) { toast('الملف فاضي.', { error: true }); return; }
+  if (file.size > FILE_MAX) { toast(`الملف كبير مرة. الحد ${fileSize(FILE_MAX)}.`, { error: true }); return; }
+  uploading = true;
+  const t = toast(`يرفع ${file.name}…`, { ms: 0 });
+  try {
+    const ch = S.conv;
+    if (S.editing) clearReply();
+    const id = await uploadFile(file, ch, 'file', file.name);
+    const input = $('chatInput');
+    send({ t: 'chat', ch, text: input.value.trim(), file: { id }, replyTo: S.replyTo?.id });
+    input.value = '';
+    clearReply();
+  } catch (err) {
+    console.warn('file', err);
+    toast('ما قدرنا نرسل الملف. جرّب مرة ثانية.', { error: true });
+  } finally {
+    t.remove();
+    uploading = false;
+  }
+}
+
+// A picked, pasted or dropped file: pictures go as pictures; anything else only in private.
+function sendAny(file) {
+  if (!file) return;
+  if (file.type.startsWith('image/') && file.size <= 20_000_000) sendImage(file);
+  else if (dmPeer(S.conv)) sendFile(file);
+  else toast('في الروم تقدر ترسل صور بس. الملفات بالخاص.', { error: true });
 }
 
 // Voice messages ---------------------------------------------------------------
@@ -2221,11 +2267,12 @@ $('replyCancel').addEventListener('click', clearReply);
 $('imgInput').addEventListener('change', (e) => {
   const file = e.target.files?.[0];
   e.target.value = '';
-  sendImage(file);
+  sendAny(file);
 });
 $('chatInput').addEventListener('paste', (e) => {
-  const file = [...(e.clipboardData?.files || [])].find((f) => f.type.startsWith('image/'));
-  if (file) { e.preventDefault(); sendImage(file); }
+  const files = [...(e.clipboardData?.files || [])];
+  const file = files.find((f) => f.type.startsWith('image/')) || (dmPeer(S.conv) && files[0]);
+  if (file) { e.preventDefault(); sendAny(file); }
 });
 {
   const panel = document.querySelector('.chat');
@@ -2239,7 +2286,8 @@ $('chatInput').addEventListener('paste', (e) => {
     $('dropHint').hidden = true;
     if (!hasFile(e) || !canWrite()) return;
     e.preventDefault();
-    sendImage([...e.dataTransfer.files].find((f) => f.type.startsWith('image/')));
+    const files = [...e.dataTransfer.files];
+    sendAny(dmPeer(S.conv) ? files[0] : files.find((f) => f.type.startsWith('image/')));
   });
 }
 $('lightbox').addEventListener('click', () => $('lightbox').close());
