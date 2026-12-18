@@ -23,6 +23,8 @@ https://majlis-saud.hollowzulfi.workers.dev
   with an 80 Hz low-cut, served from `/vendor/` (measured: fan noise −51 dB, keyboard clicks −15 dB), the browser's own on phones,
   plus echo cancellation for people on speakers.
 - Playback runs at 48 kHz through a limiter so boosted voices don't clip.
+- Each person's voice comes on a connection of its own (cameras and screens share one), so someone joining or
+  leaving never renegotiates, and never cuts, the voices already playing.
 
 ## Chat, status, screen share
 
@@ -86,7 +88,8 @@ card (tap their tile or their name in the room list):
 
 - mute their mic for everyone (stays until you give it back, even if they reload),
 - kick them out of a room (they can't come back to it for 2 minutes),
-- move them to another room (even a locked one),
+- move them to another room (even a locked one); or just drag their name (in the room list or the people list) or their
+  call tile onto a room,
 - delete anyone's room message, and lock/unlock any room (only the people inside then can stay or come back).
 
 ## Temporary rooms
@@ -148,6 +151,7 @@ node test/media.e2e.cjs http://127.0.0.1:8787 --fake-sfu     # voice messages, e
 node test/accounts.e2e.cjs http://127.0.0.1:8787              # locked site, card editor, private links
 node test/group.e2e.cjs http://127.0.0.1:8787                 # the group link
 LANG=C.UTF-8 node test/files.e2e.cjs http://127.0.0.1:8787  # files in private messages
+node test/rejoin-audio.e2e.cjs http://127.0.0.1:8787 --fake-sfu  # no cut while people come and go; drag to move
 node test/push.test.mjs                              # notification encryption vs. the RFC 8291 example
 ```
 

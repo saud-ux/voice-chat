@@ -639,3 +639,9 @@ a:hover { color: var(--text); }
 .key-row { display: flex; gap: 8px; }
 .key-row .btn-wide { flex: 1; }
 .key-row [hidden] { display: none; }
+
+/* Owner dragging a person onto a room */
+[draggable="true"] { cursor: grab; }
+[draggable="true"]:active { cursor: grabbing; }
+.dragging-person .room, .dragging-person .lobby-room { outline: 2px dashed color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: -2px; }
+.room.drop-target, .lobby-room.drop-target { outline: 2px solid var(--accent); outline-offset: -2px; background: color-mix(in srgb, var(--accent) 18%, transparent); }

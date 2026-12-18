@@ -73,7 +73,8 @@ const S = {
   screenTx: null,
   screenTracks: null,
   watching: new Set(),
-  pulled: new Map(), // key -> { mid, kind, uid }
+  pulled: new Map(), // key -> { mid, kind, uid, conn? } (voices have a connection of their own: conn)
+  ice: null, // the ICE servers of the current call
   failed: new Map(), // key -> retry-after timestamp
   screenVideo: new Map(), // uid -> MediaStreamTrack
   camStream: null, // my camera
@@ -445,6 +446,7 @@ async function joinRoom(roomId, { moved = false } = {}) {
     renderConvs();
 
     const ice = await getIce();
+    S.ice = ice;
     S.pub = new SfuConnection(ice);
     S.sub = new SfuConnection(ice);
     watchConnection(S.pub);
@@ -507,6 +509,7 @@ async function leaveRoom({ silent = false } = {}) {
   S.pub?.close();
   S.sub?.close();
   S.pub = S.sub = null;
+  for (const p of S.pulled.values()) p.conn?.close();
   S.mic?.stop();
   S.mic = null;
   S.micStream = null;
@@ -586,6 +589,10 @@ async function reconcile() {
   }
 }
 
+// Each person's voice comes on a connection of its own. Adding or dropping a track means
+// renegotiating the connection it rides on, and with the real voice server that briefly cut every
+// voice on it; this way someone coming in or going out never touches the voices already playing.
+// Cameras and screens share one connection (S.sub).
 async function reconcileOnce() {
   let sub = S.sub;
   if (!sub) return;
@@ -596,13 +603,14 @@ async function reconcileOnce() {
     const mids = [];
     for (const k of drop) {
       const p = S.pulled.get(k);
-      if (p.mid) mids.push(p.mid);
+      if (p.conn) p.conn.close(); // a voice: its own connection just closes, nothing else is touched
+      else if (p.mid) mids.push(p.mid);
       detachTrack(k, p);
       S.pulled.delete(k);
     }
-    if (!S.pulled.size) {
-      // Nothing left to receive. Browsers refuse to renegotiate a connection with every track
-      // closed, which would break receiving the next time someone talks; start a fresh one instead.
+    if (mids.length && ![...S.pulled.values()].some((p) => !p.conn)) {
+      // Nothing left to receive on the shared connection. Browsers refuse to renegotiate a connection
+      // with every track closed, which would break receiving the next camera or screen; start a fresh one.
       const fresh = new SfuConnection(sub.pc.getConfiguration().iceServers);
       watchConnection(fresh);
       S.sub = fresh;
@@ -619,22 +627,64 @@ async function reconcileOnce() {
   if (!add.length) return;
   // Reserve the keys so a parallel pass does not pull them twice.
   add.forEach(([k, w]) => S.pulled.set(k, { mid: null, ...w }));
-  const results = await sub
-    .pull(add.map(([k, w]) => ({ sessionId: w.sessionId, trackName: w.trackName, simulcast: w.simulcast, rid: w.rid, onTrack: (track) => attachTrack(k, w, track) })))
-    .catch((err) => {
-      console.warn('pull', err);
-      return add.map(() => ({ ok: false }));
-    });
-  if (sub !== S.sub) return;
-  results.forEach((r, i) => {
-    const [k, w] = add[i];
-    if (r.ok) {
-      S.pulled.set(k, { mid: r.mid, ...w });
-    } else {
-      S.pulled.delete(k);
-      S.failed.set(k, Date.now() + 2500);
-      setTimeout(reconcile, 2600);
-    }
+  const failed = (k) => {
+    S.pulled.delete(k);
+    S.failed.set(k, Date.now() + 2500);
+    setTimeout(reconcile, 2600);
+  };
+
+  const voices = add.filter(([, w]) => w.kind === 'mic');
+  const others = add.filter(([, w]) => w.kind !== 'mic');
+  await Promise.all([
+    ...voices.map(([k, w]) => pullVoice(k, w, sub)),
+    (async () => {
+      if (!others.length) return;
+      const results = await sub
+        .pull(others.map(([k, w]) => ({ sessionId: w.sessionId, trackName: w.trackName, simulcast: w.simulcast, rid: w.rid, onTrack: (track) => attachTrack(k, w, track) })))
+        .catch((err) => {
+          console.warn('pull', err);
+          return others.map(() => ({ ok: false }));
+        });
+      if (sub !== S.sub) return;
+      results.forEach((r, i) => {
+        const [k, w] = others[i];
+        if (r.ok) S.pulled.set(k, { mid: r.mid, ...w });
+        else failed(k);
+      });
+    })(),
+  ]);
+
+  async function pullVoice(k, w, forSub) {
+    const conn = new SfuConnection(S.ice || forSub.pc.getConfiguration().iceServers);
+    watchVoice(k, conn);
+    S.pulled.set(k, { mid: null, ...w, conn });
+    const [r] = await conn
+      .pull([{ sessionId: w.sessionId, trackName: w.trackName, onTrack: (track) => attachTrack(k, w, track) }])
+      .catch((err) => {
+        console.warn('pull voice', err);
+        return [{ ok: false }];
+      });
+    // Left the room, or this voice was dropped while it connected.
+    if (forSub !== S.sub || S.pulled.get(k)?.conn !== conn) { conn.close(); return; }
+    if (r.ok) S.pulled.set(k, { mid: r.mid, ...w, conn });
+    else { conn.close(); failed(k); }
+  }
+}
+
+// A voice's own connection broke: drop just that voice and pull it again.
+function watchVoice(key, conn) {
+  const redo = () => {
+    const p = S.pulled.get(key);
+    if (p?.conn !== conn) return;
+    detachTrack(key, p);
+    S.pulled.delete(key);
+    conn.close();
+    reconcile();
+  };
+  conn.pc.addEventListener('connectionstatechange', () => {
+    const st = conn.pc.connectionState;
+    if (st === 'failed') redo();
+    else if (st === 'disconnected') setTimeout(() => { if (conn.pc.connectionState === 'disconnected') redo(); }, 6000);
   });
 }
 
@@ -932,7 +982,10 @@ function noteArrivals() {
 }
 
 const crown = (m) => (m.admin ? `<span class="crown" title="المشرف">${icon('crown')}</span>` : '');
-const miniHtml = (m) => `<div class="mini${fresh.has(m.id) ? ' pin' : ''}${S.speaking.has(m.id) ? ' speaking' : ''}${m.id === S.me.id ? ' self' : ''}" data-speak="${esc(m.id)}" data-person="${esc(m.id)}" title="${esc(m.name)}">${avatar(m, 24)}
+// The owner can drag anyone who is online (but himself) onto a room to move them there.
+const canDrag = (id) => S.admin && id !== S.me.id && S.members.some((m) => m.id === id);
+const dragAttr = (id) => (canDrag(id) ? ' draggable="true"' : '');
+const miniHtml = (m) => `<div class="mini${fresh.has(m.id) ? ' pin' : ''}${S.speaking.has(m.id) ? ' speaking' : ''}${m.id === S.me.id ? ' self' : ''}" data-speak="${esc(m.id)}" data-person="${esc(m.id)}" title="${esc(m.name)}"${dragAttr(m.id)}>${avatar(m, 24)}
   <span class="who"><span class="who-name">${esc(m.name)}${crown(m)}</span></span>${memberStatusIcons(m)}</div>`;
 
 // Everyone, the way Discord lists members: who's online (and where), then everyone else, including people who haven't opened their link yet.
@@ -940,7 +993,7 @@ function peopleHtml() {
   const on = [...S.members].sort((a, b) => Number(Boolean(b.admin)) - Number(Boolean(a.admin)) || a.name.localeCompare(b.name, 'ar'));
   const onIds = new Set(on.map((m) => m.id));
   const off = [...S.cards.values()].filter((c) => !onIds.has(c.id)).sort((a, b) => Number(b.owner) - Number(a.owner) || a.name.localeCompare(b.name, 'ar'));
-  const row = (id, name, sub, online, extra = '') => `<div class="pp${online ? ' on' : ''}${id === S.me.id ? ' self' : ''}${S.speaking.has(id) ? ' speaking' : ''}" data-speak="${esc(id)}" data-person="${esc(id)}" title="${esc(name)}">
+  const row = (id, name, sub, online, extra = '') => `<div class="pp${online ? ' on' : ''}${id === S.me.id ? ' self' : ''}${S.speaking.has(id) ? ' speaking' : ''}" data-speak="${esc(id)}" data-person="${esc(id)}" title="${esc(name)}"${online ? dragAttr(id) : ''}>
     <span class="pp-av">${avatar({ id, name }, 32)}<i class="pp-dot"></i></span>
     <span class="pp-t"><span class="pp-n">${esc(name)}${extra}</span>${sub ? `<small>${sub}</small>` : ''}</span></div>`;
   const onRows = on.map((m) => row(m.id, m.name, m.room ? `في ${esc(roomName(m.room))}` : esc(S.cards.get(m.id)?.nick || ''), true, crown(m))).join('');
@@ -949,7 +1002,10 @@ function peopleHtml() {
     ${off.length ? `<div class="section-label">غير متصلين — ${num(off.length)}</div>${offRows}` : ''}</div>`;
 }
 
+let roomsStale = false;
 function renderRooms() {
+  // Redrawing the list mid-drag would pull the dragged name out from under the mouse.
+  if (document.body.classList.contains('dragging-person')) { roomsStale = true; return; }
   noteArrivals();
   $('rooms').innerHTML = S.rooms
     .map((r) => {
@@ -1057,6 +1113,7 @@ function renderStage() {
     }
     const { el } = t;
     el.className = `tile${Date.now() - t.born < 900 ? ' pin' : ''}${self ? ' self' : ''}${S.speaking.has(m.id) ? ' speaking' : ''}${video ? ' has-cam' : ''}`;
+    el.draggable = canDrag(m.id);
     if (self) { el.tabIndex = -1; el.removeAttribute('aria-label'); } else { el.removeAttribute('tabindex'); el.setAttribute('aria-label', `صوت ${m.name}`); }
     if (t.body !== body) { t.body = body; el.lastElementChild.innerHTML = body; }
     const slot = el.firstElementChild;
@@ -1826,7 +1883,7 @@ setInterval(() => {
 
 setInterval(async () => {
   if (!S.room || S.joining) return;
-  const conn = S.pub?.sessionId ? S.pub : S.sub;
+  const conn = S.pub?.sessionId ? S.pub : S.sub?.sessionId ? S.sub : [...S.pulled.values()].find((p) => p.conn?.sessionId)?.conn;
   const rtt = conn ? await conn.rtt() : null;
   if (rtt !== S.rtt) {
     S.rtt = rtt;
@@ -1940,6 +1997,54 @@ $('popMove').addEventListener('change', (e) => {
   toast(`نقلت ${m.name} إلى ${roomName(room)}`);
   closePopover();
 });
+// Owner: drag a person (their name in the room list or people list, or their tile) onto a room.
+{
+  let dragUid = null;
+  const target = (e) => (dragUid ? e.target.closest?.('.room[data-room], .lobby-room[data-room]') : null);
+  const clear = () => document.querySelectorAll('.drop-target').forEach((el) => el.classList.remove('drop-target'));
+  document.addEventListener('dragstart', (e) => {
+    const el = e.target.closest?.('[data-person], .tile[data-uid]');
+    const uid = el && (el.dataset.person || el.dataset.uid);
+    if (!uid || !canDrag(uid)) return;
+    dragUid = uid;
+    closePopover();
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', personName(uid));
+    document.body.classList.add('dragging-person');
+  });
+  document.addEventListener('dragover', (e) => {
+    const room = target(e);
+    if (!room) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (!room.classList.contains('drop-target')) { clear(); room.classList.add('drop-target'); }
+  });
+  document.addEventListener('dragleave', (e) => {
+    const room = target(e);
+    if (room && !room.contains(e.relatedTarget)) room.classList.remove('drop-target');
+  });
+  document.addEventListener('drop', (e) => {
+    const room = target(e);
+    if (!room) return;
+    e.preventDefault();
+    const uid = dragUid;
+    const m = S.members.find((x) => x.id === uid);
+    const to = room.dataset.room;
+    if (!m) return;
+    if (m.room === to) { toast(`${m.name} أصلاً في ${roomName(to)}`); return; }
+    send({ t: 'admin', op: 'move', uid, room: to });
+    toast(`نقلت ${m.name} إلى ${roomName(to)}`);
+    end();
+  });
+  const end = () => {
+    dragUid = null;
+    clear();
+    document.body.classList.remove('dragging-person');
+    if (roomsStale) { roomsStale = false; renderRooms(); }
+  };
+  document.addEventListener('dragend', end);
+}
+
 document.addEventListener('pointerdown', (e) => {
   if (popUid && !$('popover').contains(e.target) && !e.target.closest('.tile, [data-person]')) closePopover();
 });
