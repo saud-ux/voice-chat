@@ -328,6 +328,13 @@ function onServer(m) {
       toast(`${m.by} نقلك إلى ${roomName(m.room)}`);
       joinRoom(m.room, { moved: true });
       break;
+    case 'move-ok':
+      toast(`نقلت ${personName(m.uid)} إلى ${roomName(m.room)}`);
+      break;
+    case 'move-denied':
+      toast({ owner: 'ما تقدر تنقل المشرف.', locked: 'الروم مقفول، ما تقدر تنقل أحد له.', kicked: 'هذا الشخص مطرود من هذا الروم دقيقتين.',
+        not_in_room: 'تقدر تنقل بس اللي داخل مكالمة.', slow: 'شوي شوي، جرّب بعد ثانية.' }[m.reason] || 'ما قدرنا ننقله.', { error: true });
+      break;
     case 'join-denied':
       if (S.room === m.room) leaveRoom({ silent: true });
       toast(m.reason === 'locked' ? 'الروم مقفول.' : m.reason === 'kicked' ? 'طلّعوك من هذا الروم. تقدر ترجع بعد دقيقتين.' : 'الروم انحذف.', { error: true });
@@ -982,8 +989,13 @@ function noteArrivals() {
 }
 
 const crown = (m) => (m.admin ? `<span class="crown" title="المشرف">${icon('crown')}</span>` : '');
-// The owner can drag anyone who is online (but himself) onto a room to move them there.
-const canDrag = (id) => S.admin && id !== S.me.id && S.members.some((m) => m.id === id);
+// Drag someone onto a room to move them there. The owner can move anyone online; everyone else
+// can move people who are in a call, but not the owner.
+const canDrag = (id) => {
+  if (id === S.me.id) return false;
+  const m = S.members.find((x) => x.id === id);
+  return Boolean(m) && (S.admin || (Boolean(m.room) && !S.members.some((x) => x.id === id && x.admin)));
+};
 const dragAttr = (id) => (canDrag(id) ? ' draggable="true"' : '');
 const miniHtml = (m) => `<div class="mini${fresh.has(m.id) ? ' pin' : ''}${S.speaking.has(m.id) ? ' speaking' : ''}${m.id === S.me.id ? ' self' : ''}" data-speak="${esc(m.id)}" data-person="${esc(m.id)}" title="${esc(m.name)}"${dragAttr(m.id)}>${avatar(m, 24)}
   <span class="who"><span class="who-name">${esc(m.name)}${crown(m)}</span></span>${memberStatusIcons(m)}</div>`;
@@ -1997,7 +2009,7 @@ $('popMove').addEventListener('change', (e) => {
   toast(`نقلت ${m.name} إلى ${roomName(room)}`);
   closePopover();
 });
-// Owner: drag a person (their name in the room list or people list, or their tile) onto a room.
+// Drag a person (their name in the room list or people list, or their tile) onto a room.
 {
   let dragUid = null;
   const target = (e) => (dragUid ? e.target.closest?.('.room[data-room], .lobby-room[data-room]') : null);
@@ -2032,8 +2044,10 @@ $('popMove').addEventListener('change', (e) => {
     const to = room.dataset.room;
     if (!m) return;
     if (m.room === to) { toast(`${m.name} أصلاً في ${roomName(to)}`); return; }
-    send({ t: 'admin', op: 'move', uid, room: to });
-    toast(`نقلت ${m.name} إلى ${roomName(to)}`);
+    if (!S.admin && roomById(to)?.locked) { toast(`${roomName(to)} مقفول، ما تقدر تنقل أحد له.`, { error: true }); end(); return; }
+    send({ t: 'move', uid, room: to });
+    // The owner's moves always go through; others hear back from the server (move-ok / move-denied).
+    if (S.admin) toast(`نقلت ${m.name} إلى ${roomName(to)}`);
     end();
   });
   const end = () => {

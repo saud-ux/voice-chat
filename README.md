@@ -88,9 +88,14 @@ card (tap their tile or their name in the room list):
 
 - mute their mic for everyone (stays until you give it back, even if they reload),
 - kick them out of a room (they can't come back to it for 2 minutes),
-- move them to another room (even a locked one); or just drag their name (in the room list or the people list) or their
-  call tile onto a room,
+- move them to another room (even a locked one), from the card or by dragging (below),
 - delete anyone's room message, and lock/unlock any room (only the people inside then can stay or come back).
+
+## Moving people by dragging
+
+Anyone can drag a person (their name in the room list or the people list, or their call tile) onto a room to move
+them there. Everyone except the owner can only move people who are already in a call, can't move the owner, and can't
+move anyone into a locked room or one they were just kicked out of. The owner can move anyone online, anywhere.
 
 ## Temporary rooms
 

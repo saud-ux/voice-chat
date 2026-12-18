@@ -1,5 +1,5 @@
 // Checks that people already talking in a room keep being heard while someone else joins or leaves
-// (each voice has its own connection), and that the owner can drag someone onto a room to move them.
+// (each voice has its own connection), and that people can drag someone onto a room to move them.
 // Usage: node test/rejoin-audio.e2e.cjs [baseUrl] [--fake-sfu]
 const { chromium } = require('playwright');
 const path = require('path');
@@ -109,7 +109,7 @@ navigator.mediaDevices.getUserMedia = async (c) => {
   const bId = await b.evaluate(() => window.__majlis.S.me.id);
   check(await a.evaluate(() => window.__majlis.S.admin), 'A is the owner');
   check(await a.getAttribute(`.room [data-person="${bId}"]`, 'draggable') === 'true', 'the owner can drag people');
-  check(await b.getAttribute(`.room [data-person="${aId}"]`, 'draggable') !== 'true', 'others can\'t');
+  check(await b.getAttribute(`.room [data-person="${aId}"]`, 'draggable') !== 'true', 'nobody else can drag the owner');
   check(await a.getAttribute(`.room [data-person="${aId}"]`, 'draggable') !== 'true', 'the owner can\'t drag himself');
   await a.dragAndDrop(`.room [data-person="${bId}"]`, '.room[data-room="talk"]');
   check(await waitFor(b, () => window.__majlis.S.room === 'talk' && !window.__majlis.S.joining), 'dragging B onto سوالف moved B there');
@@ -124,6 +124,23 @@ navigator.mediaDevices.getUserMedia = async (c) => {
     return k && window.__majlis.audio.level(k) > 0.05;
   }, aId), 'C hears A after being moved');
   await a.screenshot({ path: path.join(__dirname, 'shots', 'drag-move.png') });
+
+  // Everyone can move people who are in a call: B (not the owner) drags C onto لعب ١.
+  check(await waitFor(b, (id) => document.querySelector(`.room [data-person="${id}"]`)?.getAttribute('draggable') === 'true', cId), 'B can drag C too');
+  await b.dragAndDrop(`.room [data-person="${cId}"]`, '.room[data-room="game1"]');
+  check(await waitFor(c, () => window.__majlis.S.room === 'game1' && !window.__majlis.S.joining), 'B moved C to لعب ١');
+  check(await waitFor(b, () => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('نقلت ريان إلى لعب ١'))), 'B is told it worked');
+  // Not into a locked room: A locks لعب ٢, then B tries to drag C there.
+  await a.click('[data-lock="on"]');
+  check(await waitFor(b, () => window.__majlis.S.rooms.find((r) => r.id === 'game2')?.locked), 'A locked لعب ٢');
+  await b.dragAndDrop(`.room [data-person="${cId}"]`, '.room[data-room="game2"]');
+  check(await waitFor(b, () => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('مقفول'))), 'B is told لعب ٢ is locked');
+  // The server says no too, even if a page asks it directly.
+  await b.evaluate(([id]) => window.__majlis.send({ t: 'move', uid: id, room: 'game2' }), [cId]);
+  await b.evaluate((id) => window.__majlis.send({ t: 'move', uid: id, room: 'talk' }), aId);
+  await sleep(1500);
+  check(await c.evaluate(() => window.__majlis.S.room === 'game1'), 'C stays out of the locked room');
+  check(await a.evaluate(() => window.__majlis.S.room === 'game2'), 'nobody but the owner can move the owner');
 
   await browser.close();
   console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');

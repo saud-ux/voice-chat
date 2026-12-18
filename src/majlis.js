@@ -140,6 +140,7 @@ export class Majlis extends DurableObject {
     super(ctx, env);
     this.lastUpload = new Map();
     this.lastDmPush = new Map();
+    this.lastMove = new Map();
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
   }
 
@@ -578,6 +579,7 @@ export class Majlis extends DurableObject {
         break;
       }
       case 'admin': await this.adminAction(a, m); break;
+      case 'move': await this.movePerson(ws, a, m); break;
       case 'room-new': await this.newRoom(ws, a, m); break;
       case 'room-del': await this.deleteRoom(a, m); break;
       case 'lock': await this.lock(a, m); break;
@@ -681,6 +683,32 @@ export class Majlis extends DurableObject {
     }
     await this.store.put('locks', locks);
     await this.broadcastRooms();
+  }
+
+  // Anyone can drag someone who is in a call onto another room. The owner can move anyone anywhere
+  // (that goes through adminAction); others can't move the owner, nor into a locked room or one the
+  // person was kicked out of.
+  async movePerson(ws, a, m) {
+    if (a.admin) return this.adminAction(a, { op: 'move', uid: m.uid, room: m.room });
+    const deny = (reason) => this.send(ws, { t: 'move-denied', reason });
+    const uid = cleanId(m.uid);
+    if (!uid || uid === a.id) return;
+    const now = Date.now();
+    if (now - (this.lastMove.get(a.id) || 0) < 1500) return deny('slow');
+    const targets = this.socketsOf(uid);
+    const inRoom = targets.find((t) => t.a.room);
+    if (!inRoom) return deny('not_in_room');
+    if (targets.some((t) => t.a.admin)) return deny('owner');
+    const room = (await this.rooms()).find((r) => r.id === m.room);
+    if (!room) return deny('gone');
+    if (inRoom.a.room === room.id) return;
+    const lock = ((await this.store.get('locks')) || {})[room.id];
+    if (lock && !lock.allowed.includes(uid)) return deny('locked');
+    const kick = ((await this.store.get('kicks')) || {})[uid];
+    if (kick && kick.room === room.id && kick.until > now) return deny('kicked');
+    this.lastMove.set(a.id, now);
+    for (const t of targets) this.send(t.ws, { t: 'move', room: room.id, by: a.name });
+    this.send(ws, { t: 'move-ok', uid, room: room.id });
   }
 
   // ---------------------------------------------------------------------------
