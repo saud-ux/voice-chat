@@ -654,3 +654,6 @@ a:hover { color: var(--text); }
 .up-bar { height: 6px; border-radius: 999px; background: var(--border); overflow: hidden; }
 .up-bar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: inherit; transition: width .2s; }
 .up-pct { color: var(--muted2); font-variant-numeric: tabular-nums; min-width: 3.5em; text-align: end; }
+.up-count { grid-column: 1 / -1; display: flex; gap: 6px 12px; flex-wrap: wrap; color: var(--muted2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.up-speed:empty, .up-left:empty { display: none; }
+.up-speed { direction: ltr; }

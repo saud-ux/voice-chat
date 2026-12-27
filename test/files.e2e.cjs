@@ -89,6 +89,8 @@ async function waitFor(page, fn, arg, timeout = 15000) {
   await new Promise((r) => setTimeout(r, 1100));
   await b.setInputFiles('#imgInput', { name: 'ملفات كبيرة.zip', mimeType: 'application/zip', buffer: big });
   check(await waitFor(b, () => document.querySelector('.toast.upload .up-bar')), 'a progress bar shows while it goes up');
+  check(await waitFor(b, () => /\/ 47\.2 MB$/.test(document.querySelector('.toast.upload .up-bytes')?.textContent || '')), 'a counter shows how much went up out of the whole size');
+  await b.locator('.toast.upload').screenshot({ path: `${OUT}/files-upload.png` }).catch(() => {});
   check(await waitFor(c, () => document.querySelector('#msgs .msg:last-child .msg-file b')?.textContent === 'ملفات كبيرة.zip', null, 60000), 'C gets the 45 MB file');
   check(await c.evaluate(() => /47\.2 MB/.test(document.querySelector('#msgs .msg:last-child .msg-file small')?.textContent) && /ينحذف بعد ٧ أيام/.test(document.querySelector('#msgs .msg:last-child .msg-file small')?.textContent)), 'it shows its size and that it stays 7 days');
   check(await b.evaluate(() => !document.querySelector('.toast.upload')), 'the progress bar goes away when it is sent');
@@ -110,6 +112,8 @@ async function waitFor(page, fn, arg, timeout = 15000) {
   await b.route('**/api/file/*/part/*', async (route) => { await new Promise((r) => setTimeout(r, 1500)); route.continue(); });
   await b.setInputFiles('#imgInput', { name: 'ألغيه.zip', mimeType: 'application/zip', buffer: big });
   check(await waitFor(b, () => document.querySelector('.toast.upload button')), 'the cancel button shows');
+  check(await waitFor(b, () => /MB\/s/.test(document.querySelector('.toast.upload .up-speed')?.textContent || '') && /باقي/.test(document.querySelector('.toast.upload .up-left')?.textContent || ''), null, 20000), 'it shows the speed and the time left');
+  await b.locator('.toast.upload').screenshot({ path: `${OUT}/files-upload-speed.png` }).catch(() => {});
   await b.click('.toast.upload button');
   check(await waitFor(b, () => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('ألغيت إرسال الملف'))), 'cancelling says so');
   await new Promise((r) => setTimeout(r, 2500));

@@ -1729,7 +1729,7 @@ async function sendFile(file) {
   const text = $('chatInput').value.trim();
   const replyTo = S.replyTo?.id;
   if (S.editing) clearReply();
-  const ui = uploadToast(file.name);
+  const ui = uploadToast(file.name, file.size);
   const ctl = { cancelled: false, xhrs: new Set() };
   ui.cancel.addEventListener('click', () => {
     ctl.cancelled = true;
@@ -1749,9 +1749,9 @@ async function sendFile(file) {
       const job = await start.json();
       id = job.id;
       try {
-        const parts = await uploadParts(file, job, ctl, (done) => ui.progress(done / file.size));
+        const parts = await uploadParts(file, job, ctl, (done) => ui.progress(done));
         if (ctl.cancelled) throw new Error('cancelled');
-        ui.progress(1, 'يجهّز الملف…');
+        ui.progress(file.size, 'يجهّز الملف…');
         const done = await fetch(`/api/file/${id}/done`, {
           method: 'POST',
           headers: { 'x-majlis-token': S.token || '', 'content-type': 'application/json' },
@@ -1812,21 +1812,52 @@ async function uploadParts(file, job, ctl, onProgress) {
   return receipts;
 }
 
-// A toast with the file's name, a progress bar and a cancel button.
-function uploadToast(name) {
+// A toast with the file's name, a progress bar, a counter (sent / total, speed, time left) and a cancel button.
+const mb = (n) => (n / 1e6 >= 100 ? Math.round(n / 1e6) : (n / 1e6).toFixed(1));
+function upLeft(sec) {
+  if (!Number.isFinite(sec)) return '';
+  if (sec < 60) return `باقي ${num(Math.max(1, Math.round(sec)))} ث`;
+  if (sec < 3600) return `باقي ${num(Math.round(sec / 60))} د`;
+  return `باقي ${num(Math.floor(sec / 3600))} س ${num(Math.round((sec % 3600) / 60))} د`;
+}
+function uploadToast(name, total) {
   const el = toast('', { ms: 0 });
   el.classList.add('action', 'upload');
-  el.innerHTML = `<div class="up-main"><span class="up-name"></span><span class="up-bar"><i></i></span><small class="up-pct" dir="ltr">0%</small></div>
+  el.innerHTML = `<div class="up-main"><span class="up-name"></span><span class="up-bar"><i></i></span><small class="up-pct" dir="ltr">0%</small>
+    <small class="up-count"><span class="up-bytes" dir="ltr"></span><span class="up-speed"></span><span class="up-left"></span></small></div>
     <button type="button" class="btn">إلغاء</button>`;
   el.querySelector('.up-name').textContent = `يرسل ${name}`;
   const bar = el.querySelector('.up-bar i');
   const pct = el.querySelector('.up-pct');
+  const bytes = el.querySelector('.up-bytes');
+  const speedEl = el.querySelector('.up-speed');
+  const leftEl = el.querySelector('.up-left');
+  const t0 = performance.now();
+  // Speed over the last few seconds, so it follows the connection rather than the whole history.
+  const samples = [[t0, 0]];
+  let shown = 0;
+  const totalTxt = total >= 1e9 ? `${(total / 1e9).toFixed(2)} GB` : `${mb(total)} MB`;
+  bytes.textContent = `0 / ${totalTxt}`;
   return {
     el,
     cancel: el.querySelector('button'),
-    progress(f, label) {
-      bar.style.width = `${Math.round(f * 100)}%`;
+    progress(done, label) {
+      const now = performance.now();
+      const f = total ? Math.min(1, done / total) : 1;
+      bar.style.width = `${(f * 100).toFixed(1)}%`;
       pct.textContent = label || `${Math.floor(f * 100)}%`;
+      bytes.textContent = `${done >= 1e9 ? (done / 1e9).toFixed(2) : mb(done)} / ${totalTxt}`;
+      if (label) { speedEl.textContent = ''; leftEl.textContent = ''; return; }
+      samples.push([now, done]);
+      while (samples.length > 2 && now - samples[0][0] > 5000) samples.shift();
+      if (now - shown < 500) return; // calm numbers: at most twice a second
+      shown = now;
+      const [ta, da] = samples[0];
+      const rate = now - ta > 300 ? ((done - da) / (now - ta)) * 1000 : 0; // bytes a second
+      if (rate > 0) {
+        speedEl.textContent = `${mb(rate)} MB/s`;
+        leftEl.textContent = upLeft((total - done) / rate);
+      }
     },
   };
 }
