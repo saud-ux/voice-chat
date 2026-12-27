@@ -48,9 +48,13 @@ https://majlis-saud.hollowzulfi.workers.dev
 - Private messages between two people (the chips above the chat switch between the room chat and
   each conversation). They reach people who are away too: the unread count waits for them, and
   they get a notification (at most one a minute per sender). Last 100 messages per pair are kept.
-- Files in private messages: the clip button (or paste / drag-drop) sends any file up to 10 MB; pictures still go as
-  pictures. Stored like pictures, and they always download under the name they were sent with (never open inside the site).
-  Room chats stay pictures-only.
+- Files in private messages: the clip button (or paste / drag-drop) sends any file up to 2 GB; pictures still go as
+  pictures. Files go to the R2 bucket `majlis-files` (binding `FILES`) in 20 MB pieces, three at a time, straight from
+  the Worker (a Worker request can't pass 100 MB on the free plan), with a progress bar and a cancel button. They always
+  download under the name they were sent with (never open inside the site), in byte ranges so a broken download can
+  resume. The bucket deletes them after 7 days by itself (a lifecycle rule, which also clears unfinished uploads after a
+  day), so its free 10 GB doesn't fill up; the chat then shows the file as deleted. Without the bucket, files up to 10 MB
+  are kept in the Durable Object instead. Room chats stay pictures-only.
 - `@name` in a room chat: suggestions while typing; the person gets a pop-up with "روح للغرفة"
   if they're online somewhere else, or a notification if they're away.
 

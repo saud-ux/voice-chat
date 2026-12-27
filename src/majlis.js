@@ -17,7 +17,14 @@ const NEW_ROOM_HEADSTART = 30_000; // a new room isn't "empty" until its maker h
 const KICK_MS = 2 * 60_000; // someone kicked out of a room can't come back for this long
 export const REACTIONS = ['👍', '😂', '❤️', '🔥', '😮', '😢'];
 export const IMG_MAX = 1_500_000;
-export const FILE_MAX = 10_000_000; // files sent in private messages (100 pieces of IMG_CHUNK)
+export const FILE_MAX = 10_000_000; // files kept in the Durable Object (used when there's no R2 bucket)
+// Big files go to the R2 bucket (env.FILES), uploaded in pieces of FILE_PART bytes: a request to a
+// Worker can't be bigger than 100 MB on the free plan. R2 deletes them by itself after FILE_KEEP_DAYS
+// (a lifecycle rule on the bucket), so its free 10 GB doesn't fill up.
+export const BIG_FILE_MAX = 2_000_000_000;
+export const FILE_PART = 20 * 1024 * 1024;
+const FILE_KEEP_DAYS = 7;
+const BIG_FILE_ORPHAN_MS = 6 * 3600_000; // a big upload that was never sent: deleted after this
 const IMG_CHUNK = 100_000; // images are stored in pieces, well under the storage value limit
 const IMG_ORPHAN_MS = 15 * 60_000; // uploaded but never sent → deleted after this
 const NOTIFY_GAP_MS = 10 * 60_000; // at most one "X joined" notification per person per 10 minutes
@@ -150,6 +157,9 @@ export class Majlis extends DurableObject {
   async fetch(request) {
     const url = new URL(request.url);
     if (url.pathname === '/api/img' && request.method === 'POST') return this.uploadImage(request, url);
+    if (url.pathname === '/api/file/start' && request.method === 'POST') return this.startBigFile(request, url);
+    const big = url.pathname.match(/^\/api\/file\/([0-9a-f-]{36})\/(auth|done|abort)$/);
+    if (big) return this.bigFileStep(request, big[1], big[2]);
     if (url.pathname === '/api/owner' && request.method === 'POST') return this.ownerLogin(request);
     if (url.pathname === '/api/group' && request.method === 'POST') return this.groupPeople(request);
     if (url.pathname === '/api/check') return json({ ok: Boolean(await this.accountByToken(request.headers.get('x-majlis-token'))) });
@@ -820,11 +830,11 @@ export class Majlis extends DurableObject {
     const fileId = !img && !voice && cleanUuid(m.file?.id);
     if (fileId) {
       const meta = await this.store.get(`imgmeta:${fileId}`);
-      if (meta && meta.kind === 'file' && meta.uid === a.id && meta.ch === c.key && !meta.used) {
+      if (meta && meta.kind === 'file' && meta.uid === a.id && meta.ch === c.key && !meta.used && (!meta.r2 || meta.ready)) {
         meta.used = true;
         await this.store.put(`imgmeta:${fileId}`, meta);
         await this.setPending(fileId, null);
-        file = { id: fileId, name: meta.name || 'ملف', size: meta.size };
+        file = { id: fileId, name: meta.name || 'ملف', size: meta.size, ...(meta.r2 ? { until: Date.now() + FILE_KEEP_DAYS * 86400_000 } : {}) };
       }
     }
     if (!text && !img && !voice && !file) return;
@@ -1098,9 +1108,70 @@ export class Majlis extends DurableObject {
     return json({ id });
   }
 
+  // Big files, step 1: a place in the bucket. Only in private messages.
+  async startBigFile(request, url) {
+    if (!this.env.FILES) return json({ error: 'no_storage' }, 503);
+    const acc = await this.accountByToken(request.headers.get('x-majlis-token'));
+    const sender = acc && this.live().find((a) => a.id === acc.id);
+    const c = sender && (await this.channel(sender, url.searchParams.get('ch')));
+    if (!c?.peer) return json({ error: 'not_allowed' }, 403);
+    const size = Math.floor(Number(url.searchParams.get('size')));
+    if (!(size > 0)) return json({ error: 'empty' }, 400);
+    if (size > BIG_FILE_MAX) return json({ error: 'too_large', max: BIG_FILE_MAX }, 413);
+    const now = Date.now();
+    if (now - (this.lastUpload.get(acc.id) || 0) < 1000) return json({ error: 'slow_down' }, 429);
+    this.lastUpload.set(acc.id, now);
+    const id = crypto.randomUUID();
+    const key = `files/${id}`;
+    const upload = await this.env.FILES.createMultipartUpload(key, { httpMetadata: { contentType: 'application/octet-stream' } });
+    await this.store.put(`imgmeta:${id}`, {
+      kind: 'file', r2: true, key, uploadId: upload.uploadId, n: 0, size, name: cleanFileName(url.searchParams.get('name')),
+      uid: acc.id, ch: c.key, ts: now, used: false, ready: false,
+    });
+    // Pending entries are swept IMG_ORPHAN_MS after their time; big uploads get BIG_FILE_ORPHAN_MS instead.
+    await this.setPending(id, now + BIG_FILE_ORPHAN_MS - IMG_ORPHAN_MS);
+    await this.ensureAlarm();
+    return json({ id, partSize: FILE_PART, parts: Math.ceil(size / FILE_PART) });
+  }
+
+  // Big files: "auth" (the worker checks a piece may go up before sending it to the bucket),
+  // "done" (all pieces are up: put them together) and "abort" (the sender cancelled).
+  async bigFileStep(request, id, step) {
+    const acc = await this.accountByToken(request.headers.get('x-majlis-token'));
+    const meta = await this.store.get(`imgmeta:${id}`);
+    if (!acc || !meta?.r2 || meta.uid !== acc.id || meta.used) return json({ error: 'not_allowed' }, 403);
+    if (step === 'auth') return meta.ready ? json({ error: 'done' }, 409) : json({ key: meta.key, uploadId: meta.uploadId, size: meta.size, partSize: FILE_PART });
+    if (step === 'abort') {
+      await this.deleteImage(id);
+      await this.setPending(id, null);
+      return json({ ok: true });
+    }
+    if (meta.ready) return json({ ok: true });
+    let body;
+    try { body = await request.json(); } catch { return json({ error: 'bad' }, 400); }
+    const count = Math.ceil(meta.size / FILE_PART);
+    const parts = (Array.isArray(body?.parts) ? body.parts : [])
+      .map((p) => ({ partNumber: Math.floor(Number(p?.partNumber)), etag: typeof p?.etag === 'string' ? p.etag.slice(0, 200) : '' }))
+      .filter((p) => p.partNumber >= 1 && p.partNumber <= count && p.etag)
+      .sort((x, y) => x.partNumber - y.partNumber);
+    if (parts.length !== count || parts.some((p, i) => p.partNumber !== i + 1)) return json({ error: 'missing_parts' }, 400);
+    try {
+      const obj = await this.env.FILES.resumeMultipartUpload(meta.key, meta.uploadId).complete(parts);
+      if (obj.size !== meta.size) throw new Error(`size ${obj.size} != ${meta.size}`);
+    } catch (err) {
+      console.warn('r2 complete', err);
+      return json({ error: 'complete_failed' }, 500);
+    }
+    meta.ready = true;
+    await this.store.put(`imgmeta:${id}`, meta);
+    return json({ ok: true });
+  }
+
   async serveImage(id, request) {
     const meta = await this.store.get(`imgmeta:${id}`);
     if (!meta) return new Response('Not found', { status: 404 });
+    // In the R2 bucket: the worker streams it from there (see src/worker.js).
+    if (meta.r2) return meta.ready ? json({ r2: meta.key, name: meta.name || 'file' }) : new Response('Not found', { status: 404 });
     const parts = await this.store.get(Array.from({ length: meta.n }, (_, i) => `img:${id}:${i}`));
     const body = new Uint8Array(meta.size);
     let at = 0;
@@ -1143,6 +1214,12 @@ export class Majlis extends DurableObject {
   async deleteImage(id) {
     const meta = await this.store.get(`imgmeta:${id}`);
     if (!meta) return;
+    if (meta.r2 && this.env.FILES) {
+      try {
+        if (meta.ready) await this.env.FILES.delete(meta.key);
+        else await this.env.FILES.resumeMultipartUpload(meta.key, meta.uploadId).abort();
+      } catch (err) { console.warn('r2 delete', err); }
+    }
     await this.store.delete([`imgmeta:${id}`, ...Array.from({ length: meta.n }, (_, i) => `img:${id}:${i}`)]);
   }
 

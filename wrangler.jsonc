@@ -9,6 +9,8 @@
     "bindings": [{ "name": "MAJLIS", "class_name": "Majlis" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Majlis"] }],
+  // Big files sent in private messages (deleted by the bucket itself after 7 days).
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "majlis-files" }],
   "workers_dev": true,
   "preview_urls": false,
   "observability": { "enabled": true }

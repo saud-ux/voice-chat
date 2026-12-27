@@ -1,4 +1,4 @@
-import { Majlis, IMG_MAX, FILE_MAX } from './majlis.js';
+import { Majlis, IMG_MAX, FILE_MAX, FILE_PART } from './majlis.js';
 import { serveStatic } from './static.js';
 import { publicKeyOf } from './push.js';
 
@@ -40,8 +40,21 @@ export default {
       return majlis().fetch(request);
     }
     if (/^\/api\/img\/[0-9a-f-]{36}$/.test(path) && (request.method === 'GET' || request.method === 'HEAD')) {
+      // Always asked with GET, so the answer about a big file has its body even for a HEAD request.
+      const res = await majlis().fetch(new Request(request.url, { headers: request.headers }));
+      // Big files live in the R2 bucket: the Durable Object says where, the bytes come straight from there.
+      if (res.ok && res.headers.get('content-type')?.startsWith('application/json')) return serveBigFile(request, env, await res.json());
+      return res;
+    }
+
+    // Big files in private messages: start, send each piece, finish (or cancel). See startBigFile in majlis.js.
+    if (path === '/api/file/start' && request.method === 'POST') return majlis().fetch(request);
+    if (/^\/api\/file\/[0-9a-f-]{36}\/(done|abort)$/.test(path) && request.method === 'POST') {
+      if (Number(request.headers.get('content-length') || 0) > 20000) return json({ error: 'too_large' }, 413);
       return majlis().fetch(request);
     }
+    const part = path.match(/^\/api\/file\/([0-9a-f-]{36})\/part\/(\d{1,4})$/);
+    if (part && request.method === 'PUT') return uploadPart(request, env, majlis, part[1], Number(part[2]));
 
     // Saud's admin key → his own account's token.
     if (path === '/api/owner' && request.method === 'POST') {
@@ -95,6 +108,71 @@ export default {
     return serveStatic(request);
   },
 };
+
+// One piece of a big file, straight into the bucket. The Durable Object only checks it may go up,
+// so a big upload never holds up the chat.
+async function uploadPart(request, env, majlis, id, n) {
+  if (!env.FILES) return json({ error: 'no_storage' }, 503);
+  if (Number(request.headers.get('content-length') || FILE_PART + 1) > FILE_PART) return json({ error: 'too_large' }, 413);
+  const auth = await majlis().fetch(new Request(`https://majlis/api/file/${id}/auth`, {
+    method: 'POST', headers: { 'x-majlis-token': request.headers.get('x-majlis-token') || '' },
+  }));
+  if (!auth.ok) return json({ error: 'not_allowed' }, auth.status);
+  const { key, uploadId, size, partSize } = await auth.json();
+  const count = Math.ceil(size / partSize);
+  if (!(n >= 1 && n <= count)) return json({ error: 'bad_part' }, 400);
+  // Every piece is exactly partSize long, except the last (R2 needs that, and it holds the sender to the size they said).
+  const want = n < count ? partSize : size - partSize * (count - 1);
+  if (Number(request.headers.get('content-length')) !== want || !request.body) return json({ error: 'bad_length', want }, 400);
+  try {
+    const up = await env.FILES.resumeMultipartUpload(key, uploadId).uploadPart(n, request.body);
+    return json({ partNumber: up.partNumber, etag: up.etag });
+  } catch (err) {
+    console.warn('r2 part', err);
+    return json({ error: 'part_failed' }, 500);
+  }
+}
+
+// Downloads a big file from the bucket: always as a download (never opened in the site), under its
+// name, and in byte ranges so a broken download can pick up where it stopped.
+async function serveBigFile(request, env, { r2: key, name }) {
+  if (!env.FILES || !key) return new Response('Not found', { status: 404 });
+  // One byte range ("bytes=a-b", "bytes=a-" or "bytes=-n"); anything else gets the whole file.
+  const m = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('range') || '');
+  let range;
+  if (m && m[1]) range = m[2] ? { offset: Number(m[1]), length: Math.max(0, Number(m[2]) - Number(m[1]) + 1) } : { offset: Number(m[1]) };
+  else if (m && m[2]) range = { suffix: Number(m[2]) };
+  const headers = new Headers({
+    'content-type': 'application/octet-stream',
+    'cache-control': 'private, max-age=86400',
+    'x-content-type-options': 'nosniff',
+    'content-security-policy': "default-src 'none'; sandbox",
+    'accept-ranges': 'bytes',
+    'content-disposition': `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\%]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+  });
+  let obj;
+  if (range) {
+    const info = await env.FILES.head(key);
+    if (!info) return new Response('Not found', { status: 404 });
+    const size = info.size;
+    const start = 'suffix' in range ? Math.max(0, size - range.suffix) : range.offset;
+    const end = 'length' in range ? Math.min(size, start + range.length) - 1 : size - 1;
+    if (start >= size || end < start) {
+      headers.set('content-range', `bytes */${size}`);
+      return new Response(null, { status: 416, headers });
+    }
+    obj = await env.FILES.get(key, { range: { offset: start, length: end - start + 1 } });
+    if (!obj) return new Response('Not found', { status: 404 });
+    headers.set('content-range', `bytes ${start}-${end}/${size}`);
+    headers.set('content-length', String(end - start + 1));
+  } else {
+    obj = await env.FILES.get(key);
+    if (!obj) return new Response('Not found', { status: 404 });
+    headers.set('content-length', String(obj.size));
+  }
+  headers.set('etag', obj.httpEtag);
+  return new Response(request.method === 'HEAD' ? null : obj.body, { status: range ? 206 : 200, headers });
+}
 
 async function iceServers(env) {
   const fallback = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.cloudflare.com:53'] }];

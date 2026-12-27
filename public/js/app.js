@@ -31,7 +31,8 @@ const SCREEN = { width: 1920, height: 1080, fps: 60, bitrate: 6_000_000, hint: '
 
 const REACTIONS = ['👍', '😂', '❤️', '🔥', '😮', '😢'];
 const IMG_MAX = 1_500_000;
-const FILE_MAX = 10_000_000; // any file, in private messages only
+const FILE_MAX = 10_000_000; // any file, in private messages only (when the site has no file bucket)
+const BIG_FILE_MAX = 2_000_000_000; // with the bucket: up to 2 GB, sent in pieces
 
 function loadSettings() {
   const saved = store.get('settings', {});
@@ -1270,10 +1271,19 @@ const nearBottom = (box) => box.scrollHeight - box.scrollTop - box.clientHeight 
 const snippet = (m) => [m.text, m.img ? '📷 صورة' : '', m.voice ? '🎤 رسالة صوتية' : '', m.file ? `📎 ${m.file.name}` : ''].filter(Boolean).join(' · ');
 // 1234567 → "1.2 MB"
 const fileSize = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : n >= 1e3 ? `${Math.round(n / 1e3)} KB` : `${n} B`);
-const fileHtml = (f) => `<a class="msg-file" href="/api/img/${esc(f.id)}" download="${esc(f.name)}" title="نزّل ${esc(f.name)}">
+// Big files (in the file bucket) carry "until": after that the bucket has deleted them.
+const fileLeft = (f) => {
+  if (!f.until) return '';
+  const days = Math.ceil((f.until - Date.now()) / 86400_000);
+  return days > 1 ? ` · ينحذف بعد ${num(days)} أيام` : ' · ينحذف اليوم';
+};
+const fileHtml = (f) => (f.until && Date.now() > f.until
+  ? `<span class="msg-file gone"><span class="msg-file-ic">${icon('file')}</span>
+  <span class="msg-file-txt"><b dir="auto">${esc(f.name)}</b><small>انحذف الملف (يبقى ٧ أيام بس)</small></span></span>`
+  : `<a class="msg-file" href="/api/img/${esc(f.id)}" download="${esc(f.name)}" title="نزّل ${esc(f.name)}">
   <span class="msg-file-ic">${icon('file')}</span>
-  <span class="msg-file-txt"><b dir="auto">${esc(f.name)}</b><small dir="ltr">${fileSize(Number(f.size) || 0)}</small></span>
-  <span class="msg-file-dl">${icon('download')}</span></a>`;
+  <span class="msg-file-txt"><b dir="auto">${esc(f.name)}</b><small><span dir="ltr">${fileSize(Number(f.size) || 0)}</span>${fileLeft(f)}</span></small></span>
+  <span class="msg-file-dl">${icon('download')}</span></a>`);
 
 // "@name" becomes a highlighted chip; the server already decided who was mentioned.
 function withMentions(html, msg) {
@@ -1709,28 +1719,119 @@ async function sendImage(file) {
 }
 
 // Any file, in a private conversation: sent as it is (pictures still go as pictures).
+// Big files go up in pieces straight to the file bucket, with a progress bar and a cancel button.
 async function sendFile(file) {
   if (!canWrite() || !file || uploading || !dmPeer(S.conv)) return;
   if (!file.size) { toast('الملف فاضي.', { error: true }); return; }
-  if (file.size > FILE_MAX) { toast(`الملف كبير مرة. الحد ${fileSize(FILE_MAX)}.`, { error: true }); return; }
+  if (file.size > BIG_FILE_MAX) { toast(`الملف كبير مرة. الحد ${fileSize(BIG_FILE_MAX)}.`, { error: true }); return; }
   uploading = true;
-  const t = toast(`يرفع ${file.name}…`, { ms: 0 });
+  const ch = S.conv;
+  const text = $('chatInput').value.trim();
+  const replyTo = S.replyTo?.id;
+  if (S.editing) clearReply();
+  const ui = uploadToast(file.name);
+  const ctl = { cancelled: false, xhrs: new Set() };
+  ui.cancel.addEventListener('click', () => {
+    ctl.cancelled = true;
+    ctl.xhrs.forEach((x) => x.abort());
+  });
   try {
-    const ch = S.conv;
-    if (S.editing) clearReply();
-    const id = await uploadFile(file, ch, 'file', file.name);
-    const input = $('chatInput');
-    send({ t: 'chat', ch, text: input.value.trim(), file: { id }, replyTo: S.replyTo?.id });
-    input.value = '';
-    clearReply();
+    let id;
+    const start = await fetch(`/api/file/start?${new URLSearchParams({ ch, name: file.name, size: String(file.size) })}`, {
+      method: 'POST', headers: { 'x-majlis-token': S.token || '' },
+    });
+    if (start.status === 503 && file.size <= FILE_MAX) {
+      // No file bucket on this site: small files still go the old way.
+      id = await uploadFile(file, ch, 'file', file.name);
+    } else if (!start.ok) {
+      throw Object.assign(new Error(`start ${start.status}`), { status: start.status });
+    } else {
+      const job = await start.json();
+      id = job.id;
+      try {
+        const parts = await uploadParts(file, job, ctl, (done) => ui.progress(done / file.size));
+        if (ctl.cancelled) throw new Error('cancelled');
+        ui.progress(1, 'يجهّز الملف…');
+        const done = await fetch(`/api/file/${id}/done`, {
+          method: 'POST',
+          headers: { 'x-majlis-token': S.token || '', 'content-type': 'application/json' },
+          body: JSON.stringify({ parts }),
+        });
+        if (!done.ok) throw new Error(`done ${done.status}`);
+      } catch (err) {
+        fetch(`/api/file/${id}/abort`, { method: 'POST', headers: { 'x-majlis-token': S.token || '' } }).catch(() => {});
+        throw err;
+      }
+    }
+    send({ t: 'chat', ch, text, file: { id }, replyTo });
+    if (S.conv === ch) { $('chatInput').value = ''; clearReply(); }
   } catch (err) {
     console.warn('file', err);
-    toast('ما قدرنا نرسل الملف. جرّب مرة ثانية.', { error: true });
+    if (ctl.cancelled) toast('ألغيت إرسال الملف.');
+    else toast(err.status === 413 ? `الملف كبير مرة. الحد ${fileSize(BIG_FILE_MAX)}.` : 'ما قدرنا نرسل الملف. جرّب مرة ثانية.', { error: true });
   } finally {
-    t.remove();
+    ui.el.remove();
     uploading = false;
   }
 }
+
+// Sends the file's pieces, three at a time, each tried up to 4 times. Resolves to the pieces' receipts.
+async function uploadParts(file, job, ctl, onProgress) {
+  const sent = new Array(job.parts).fill(0);
+  const receipts = [];
+  let next = 0;
+  const report = () => onProgress(sent.reduce((a, b) => a + b, 0));
+  const one = (n) => new Promise((resolve, reject) => {
+    const blob = file.slice((n - 1) * job.partSize, Math.min(file.size, n * job.partSize));
+    const xhr = new XMLHttpRequest();
+    ctl.xhrs.add(xhr);
+    xhr.open('PUT', `/api/file/${job.id}/part/${n}`);
+    xhr.setRequestHeader('x-majlis-token', S.token || '');
+    xhr.upload.onprogress = (e) => { sent[n - 1] = e.loaded; report(); };
+    xhr.onload = () => {
+      ctl.xhrs.delete(xhr);
+      if (xhr.status === 200) { sent[n - 1] = blob.size; report(); resolve(JSON.parse(xhr.responseText)); }
+      else reject(Object.assign(new Error(`part ${n}: ${xhr.status}`), { status: xhr.status }));
+    };
+    xhr.onerror = xhr.onabort = () => { ctl.xhrs.delete(xhr); reject(new Error(`part ${n} failed`)); };
+    xhr.send(blob);
+  });
+  const worker = async () => {
+    while (next < job.parts && !ctl.cancelled) {
+      const n = ++next;
+      for (let attempt = 1; ; attempt++) {
+        try { receipts.push(await one(n)); break; } catch (err) {
+          sent[n - 1] = 0;
+          if (ctl.cancelled || attempt >= 4 || err.status === 403 || err.status === 400) throw err;
+          await new Promise((r) => setTimeout(r, 1000 * attempt));
+        }
+      }
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  return receipts;
+}
+
+// A toast with the file's name, a progress bar and a cancel button.
+function uploadToast(name) {
+  const el = toast('', { ms: 0 });
+  el.classList.add('action', 'upload');
+  el.innerHTML = `<div class="up-main"><span class="up-name"></span><span class="up-bar"><i></i></span><small class="up-pct" dir="ltr">0%</small></div>
+    <button type="button" class="btn">إلغاء</button>`;
+  el.querySelector('.up-name').textContent = `يرسل ${name}`;
+  const bar = el.querySelector('.up-bar i');
+  const pct = el.querySelector('.up-pct');
+  return {
+    el,
+    cancel: el.querySelector('button'),
+    progress(f, label) {
+      bar.style.width = `${Math.round(f * 100)}%`;
+      pct.textContent = label || `${Math.floor(f * 100)}%`;
+    },
+  };
+}
+// Closing the page mid-upload would lose it: the browser asks first.
+addEventListener('beforeunload', (e) => { if (uploading) e.preventDefault(); });
 
 // A picked, pasted or dropped file: pictures go as pictures; anything else only in private.
 function sendAny(file) {
